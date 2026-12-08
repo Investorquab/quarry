@@ -57,7 +57,7 @@ export function coach({ m, history, at, possible, dashing, planned, friend }: Co
   if (m.phase === Phase.HoundTurn) {
     return {
       tone: "wait",
-      title: friend ? "Your friend is moving the hounds…" : "The hounds are moving…",
+      title: friend ? "Your friend is moving the hounds" : "The hounds are on the move",
       body: friend
         ? "Your move is locked in, encrypted. Your friend can't see you: they're guessing, and may make one hound sniff."
         : "Your move is locked in, encrypted. The hounds now move without seeing you, and one of them may sniff.",

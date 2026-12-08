@@ -145,8 +145,10 @@ export function Board(p: BoardProps) {
         )}
         {p.hounds?.map((c, i) => (
           <g key={`h${i}`} className={`hound h${i}`} style={{ transform: `translate(${cx(c)}px, ${cy(c)}px)` }}>
-            <circle r={18} />
-            <HoundEmblem i={i} />
+            <g className="hound-body">
+              <circle r={18} />
+              <HoundEmblem i={i} />
+            </g>
           </g>
         ))}
       </g>

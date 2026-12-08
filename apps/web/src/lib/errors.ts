@@ -68,7 +68,9 @@ export function friendly(e: unknown): string {
   if (/could not coalesce/i.test(msg)) {
     const inner = innerMessage(e);
     msg = inner
-      ? `Your wallet refused it: ${inner}`
+      ? /unauthori[sz]ed|URL: http|Request body|failed to fetch/i.test(inner)
+        ? "Your wallet's Sepolia connection is failing (its network RPC refused the request). In your wallet, edit the Sepolia network and set its RPC to https://ethereum-sepolia-rpc.publicnode.com, or play with the guest key from the wallet menu."
+        : `Your wallet refused it: ${inner}`
       : "Your wallet refused the transaction without saying why. Try again, or play with the guest key from the wallet menu.";
   }
   if (/insufficient funds/i.test(msg)) return "Out of test gas. Asking the faucet for more; try again in a moment.";

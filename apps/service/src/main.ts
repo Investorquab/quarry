@@ -59,8 +59,15 @@ async function main() {
     corsOrigin: cfg.corsOrigin,
     trustProxy: cfg.trustProxy,
     house: house.address,
+    onTurn: (id, hash) =>
+      void houseBot.early(id, hash).then(
+        (why) => why !== "sent" && console.log(`[house] early turn for match ${id}: ${why}`),
+        (e) => console.log(`[house] early turn for match ${id}: ${(e as Error).message?.slice(0, 200)}`),
+      ),
     health: async () => ({
-      ok: true,
+      // the house loop ticks every second or two; a minute without one means it is stuck
+      ok: Date.now() - houseBot.lastTick < 60_000,
+      houseTickAgeS: Math.round((Date.now() - houseBot.lastTick) / 1000),
       chain: cfg.net.name,
       quarry: cfg.quarry,
       house: house.address,

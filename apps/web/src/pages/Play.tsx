@@ -142,18 +142,28 @@ function useWaited(key: string, waiting: boolean): number {
   return Math.floor((Date.now() - since.current.at) / 1000);
 }
 
-function Coach({ line, waited }: { line: CoachLine; waited?: number }) {
+/** What the hounds are doing while their turn goes out: one line at a time, like a commentator. */
+const PROWL = [
+  "The Baron lifts his nose to the wind…",
+  "The Duchess circles the thicket, listening…",
+  "The Warden swings the lantern low over the heath…",
+  "Paws on wet grass. They're picking a direction…",
+];
+
+function Coach({ line, waited }: { line: CoachLine; waited: number }) {
+  const wait = line.tone === "wait";
+  const flavour = wait && waited >= 2 ? PROWL[Math.floor(waited / 3) % PROWL.length] : undefined;
   return (
     <div className={`coach ${line.tone}`} role="status" aria-live="polite">
-      <strong>{line.title}</strong>
-      <span>{line.body}</span>
-      {line.tone === "wait" && (
-        <span className="fine">
-          {waited !== undefined && waited > 2 ? `${waited} s · ` : ""}
-          {NET.name === "localhost"
-            ? "Local test chain: a second or two."
-            : "On Sepolia this waits for new blocks and Zama's relayer, so it takes a little while."}
-        </span>
+      <strong>
+        {line.title}
+        {wait && <i className="dots" aria-hidden="true" />}
+      </strong>
+      <span key={flavour ?? line.body} className={flavour ? "fade-in" : undefined}>
+        {flavour ?? line.body}
+      </span>
+      {wait && waited > 45 && (
+        <span className="fine">The test network is slow right now. Your move is safe; the hounds will get there.</span>
       )}
     </div>
   );
@@ -230,6 +240,8 @@ function Game({ account }: { account: Account }) {
   }, []);
   const [dashing, setDashing] = useState(false);
   const [planned, setPlanned] = useState<number>();
+  /** Where the player just moved to, shown at once while the move goes out (they know it; nobody else does). */
+  const [sent, setSent] = useState<{ round: number; to: number; from?: number }>();
   const { at, history, trail } = view;
   // a round the player survived is still settling: let them move on (their move settles it)
   const m = useMemo(() => view.m && aheadOf(view.m, at), [view.m, at]);
@@ -254,13 +266,23 @@ function Game({ account }: { account: Account }) {
         return;
       }
       const first = dirTo(at!, planned);
+      setSent({ round: m.round, from: at, to: quarryStep(HEATH, planned, dir, m.houndCells) });
       setPlanned(undefined);
       setDashing(false);
       void play([first, dir]);
       return;
     }
+    setSent({ round: m.round, from: at, to: quarryStep(HEATH, at!, dir, m.houndCells) });
     void play([dir]);
   };
+  // the sent move shows until the board catches up with it, or the move fails
+  const moving = !!sent && !!m && sent.round === m.round && m.phase === Phase.QuarryTurn && at === sent.from;
+  useEffect(() => {
+    if (view.status.kind === "error") setSent(undefined);
+  }, [view.status.kind]);
+  const shownAt = moving ? sent!.to : at;
+  // from the click on, the hounds' turn has started as far as the player is concerned
+  const shown = m && moving ? { ...m, phase: Phase.HoundTurn } : m;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -281,19 +303,20 @@ function Game({ account }: { account: Account }) {
   const covers = history?.rounds.flatMap((r) => (r.cover !== undefined ? [r.cover] : [])) ?? [];
   const ended = m?.phase === Phase.Ended;
 
-  const line = m
+  const line = shown
     ? coach({
-        m,
+        m: shown,
         history,
         at,
         possible: trail?.possible.size,
         dashing,
         planned,
-        friend: house !== undefined && m.hounds.toLowerCase() !== house.toLowerCase(),
+        friend: house !== undefined && shown.hounds.toLowerCase() !== house.toLowerCase(),
       })
     : undefined;
   const { safe, stamp, clearStamp } = useMoments(m);
-  const waited = useWaited(`${m?.id}-${m?.round}-${m?.phase}`, line?.tone === "wait");
+  const waiting = line?.tone === "wait";
+  const waited = useWaited(`${m?.id}-${m?.round}-${waiting}`, waiting);
 
   return (
     <main className="play">
@@ -324,7 +347,7 @@ function Game({ account }: { account: Account }) {
               <h1>{ended ? "Chase over" : `Round ${m.round} of ${HEATH.rounds}`}</h1>
             </div>
             {line && <Coach line={line} waited={waited} />}
-            <div className="board stage">
+            <div className={`board stage ${waiting && !ended ? "prowl" : ""}`}>
               {safe !== undefined && (
                 <div className="flash safe" aria-hidden="true">
                   Safe! Round {safe} survived
@@ -345,7 +368,7 @@ function Game({ account }: { account: Account }) {
                 covers={covers}
                 targets={targets}
                 planned={planned}
-                you={ended ? undefined : at}
+                you={ended ? undefined : shownAt}
                 checked={history?.route?.legal}
                 onCell={(c) => go(dirTo(planned ?? at!, c))}
               />
@@ -463,7 +486,7 @@ function Game({ account }: { account: Account }) {
           </aside>
         </>
       )}
-      {view.status.kind !== "idle" && (
+      {(view.status.kind === "error" || (view.status.kind === "busy" && !m)) && (
         <div className={`status ${view.status.kind}`} role="status">
           {view.status.kind === "busy" && <span className="spinner" />}
           <span>{view.status.text}</span>

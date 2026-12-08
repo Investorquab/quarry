@@ -6,6 +6,8 @@ export interface ServerDeps {
   drip: Drip;
   stats: StatsIndexer;
   health: () => Promise<Record<string, unknown>>;
+  /** A player's move was broadcast (chase id, transaction hash); handled in the background. */
+  onTurn?: (id: bigint, hash: string) => void;
   corsOrigin: string;
   /** The house's address: its hound play doesn't count on the hunters' board. */
   house: string;
@@ -58,6 +60,20 @@ export function makeServer(d: ServerDeps): Server {
         return send(res, 200, d.stats.list({ quarry }));
       }
       if (req.method === "GET" && path === "/api/leaders") return send(res, 200, leaders(d.stats.all(), d.house));
+      if (req.method === "POST" && path === "/api/turn") {
+        // the player's browser just broadcast a move: the house can send its hounds without waiting for it to land
+        const { id, hash } = await readJson(req);
+        if (
+          typeof id !== "string" ||
+          !/^\d{1,12}$/.test(id) ||
+          typeof hash !== "string" ||
+          !/^0x[0-9a-fA-F]{64}$/.test(hash)
+        )
+          return send(res, 400, { ok: false });
+        if (!d.onTurn) return send(res, 404, { ok: false });
+        d.onTurn(BigInt(id), hash);
+        return send(res, 202, { ok: true });
+      }
       if (req.method === "POST" && path === "/api/drip") {
         const { address } = await readJson(req);
         if (typeof address !== "string") return send(res, 400, { ok: false, reason: "address required" });

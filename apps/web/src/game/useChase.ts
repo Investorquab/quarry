@@ -19,6 +19,7 @@ import {
 import { confirm, getFhe, provider, readOnlyQuarry, send } from "../lib/chain";
 import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
+import { announceMove } from "../lib/api";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
 import { settleOutlook } from "./ahead";
@@ -137,6 +138,13 @@ export function useChase(account: Account) {
       status: { kind: "idle" },
     });
   }, [patch]);
+  // warm up before the player presses Start: test gas, the encryption keys and a pack of
+  // encrypted moves, so the chase starts in one transaction's time
+  useEffect(() => {
+    if (view.matchId !== undefined) return;
+    void ensureGasFor(walletRef.current.address).catch(() => undefined);
+    void getFhe().then(prefetchPack, () => undefined);
+  }, [view.matchId, prefetchPack]);
   const atRef = useRef<number>();
   const currentAt = useCallback(() => atRef.current, []);
   const setStatus = useCallback((status: Status) => patch({ status }), [patch]);
@@ -370,6 +378,7 @@ export function useChase(account: Account) {
           : dirs.length > 1
             ? await send(c, "dash", id, enc.handles[0], enc.handles[1], enc.proof)
             : await send(c, "move", id, enc.handles[0], enc.proof);
+        announceMove(id, tx.hash);
         await confirm(tx);
         // show the new turn before unlocking the controls, so a second click can't land in a finished turn
         patch({ movedRound: m && (pending ? m.round + 1 : m.round) });

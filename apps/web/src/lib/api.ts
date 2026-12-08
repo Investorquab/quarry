@@ -23,6 +23,18 @@ export async function requestGas(address: string): Promise<{ ok: boolean; hash?:
   return res.json();
 }
 
+/**
+ * Tell the house a move was just broadcast, so its hounds go out in the same block instead of the
+ * next one. Best effort: if this fails the house still moves once the move lands.
+ */
+export function announceMove(id: bigint, hash: string): void {
+  fetch(`${API}/api/turn`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: id.toString(), hash }),
+  }).catch(() => undefined);
+}
+
 export async function fetchStats(): Promise<Stats | null> {
   try {
     const res = await fetch(`${API}/api/stats`);

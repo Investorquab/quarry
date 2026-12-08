@@ -1,6 +1,7 @@
-import type { Contract, Provider } from "ethers";
+import { dataSlice, type Contract, type Overrides, type Provider } from "ethers";
 import { distances, planHoundTurn, type GameMap } from "@quarry/core";
 import {
+  DEFAULT_TIP,
   Decryptor,
   NO_SNIFF,
   Phase,
@@ -56,6 +57,36 @@ export interface HouseOptions {
    */
   settleGraceS?: number;
   log?: (msg: string) => void;
+  logError?: (msg: string) => void;
+}
+
+/** The player calls that can start a hounds' turn. */
+const EARLY_CALLS = new Set(["move", "dash", "settleAndMove", "settleAndDash"]);
+/** Gas limit for an early hound turn, which can't be estimated before the move lands (a turn uses about 1.1M). */
+const EARLY_GAS = 1_800_000n;
+
+/** Longest one match's step may take (a hound turn, its receipt, the settlement) before the house moves on. */
+const STEP_TIMEOUT_MS = 120_000;
+
+/** The name of a Quarry error the call reverted with (WrongPhase and the like), if that's what it was. */
+function contractRefusal(c: Contract, e: unknown): string | undefined {
+  const data = (e as { data?: unknown })?.data;
+  if (typeof data !== "string" || data.length < 10) return undefined;
+  try {
+    return c.interface.parseError(data)?.name;
+  } catch {
+    return undefined;
+  }
+}
+
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    p.finally(() => clearTimeout(t)),
+    new Promise<never>((_, reject) => {
+      t = setTimeout(() => reject(new Error(`${what} took over ${ms / 1000} s`)), ms);
+    }),
+  ]);
 }
 
 /**
@@ -75,7 +106,13 @@ export class House {
   /** When the house first saw each round waiting for its result. */
   private settlingSeen = new Map<string, number>();
   private scanned = 0n;
+  /** When the last tick finished, so the health check can tell a stalled house from a quiet one. */
+  lastTick = Date.now();
   private starts?: [number, number, number];
+  private earlyDone = new Set<string>();
+  private warmed = new Set<string>();
+  private sending: Promise<unknown> = Promise.resolve();
+  private nextNonce?: number;
 
   constructor(readonly o: HouseOptions) {
     this.dist = distances(o.map);
@@ -96,12 +133,16 @@ export class House {
     this.scanned = count;
     for (const id of [...this.active]) {
       try {
-        const done = await this.step(id);
+        // one stuck RPC call or relayer request must never freeze every chase
+        const done = await withTimeout(this.step(id), STEP_TIMEOUT_MS, `match ${id} step`);
         if (done) this.active.delete(id);
       } catch (e) {
-        this.log(`match ${id}: ${(e as Error).message?.slice(0, 200)}`);
+        const refused = contractRefusal(this.o.contract, e);
+        if (refused) this.log(`match ${id}: skipped, the contract said ${refused} (someone acted first)`);
+        else (this.o.logError ?? console.error)(`[house] match ${id}: ${(e as Error).message?.slice(0, 300)}`);
       }
     }
+    this.lastTick = Date.now();
   }
 
   /** Do whatever the match is waiting for. Returns true once there is nothing left to do. */
@@ -123,9 +164,11 @@ export class House {
           block = await this.houndTurn(m);
           break;
         case Phase.QuarryTurn:
+          this.warm(m);
           await this.maybeTimeout(m);
           return false;
         case Phase.Settling:
+          this.warm(m);
           if (!this.graceOver(m)) return false;
           block = await this.settle(m);
           break;
@@ -142,16 +185,53 @@ export class House {
     return false;
   }
 
-  /** Send a transaction, wait for it, and return the block it landed in. */
-  private async send(what: string, tx: Promise<{ wait(): Promise<{ blockNumber: number } | null>; hash: string }>) {
-    const sent = await tx;
-    const receipt = await sent.wait();
+  /**
+   * Send a transaction, wait for it, and return the block it landed in. Broadcasts go out one at a
+   * time with nonces counted here, since an early hound turn can be in flight while the loop sends.
+   */
+  private async send(
+    what: string,
+    build: (ov: Overrides) => Promise<{ hash: string }>,
+    opts: { gasLimit?: bigint; tip?: bigint } = {},
+  ) {
+    const next = this.sending.then(async () => {
+      const pending = await this.o.provider.getTransactionCount(this.o.house, "pending");
+      const nonce = Math.max(pending, this.nextNonce ?? 0);
+      const fees = await lowFees(this.o.provider, opts.tip);
+      try {
+        const tx = await build({ ...fees, nonce, ...(opts.gasLimit ? { gasLimit: opts.gasLimit } : {}) });
+        this.nextNonce = nonce + 1;
+        return tx;
+      } catch (e) {
+        this.nextNonce = undefined;
+        throw e;
+      }
+    }) as Promise<{ hash: string }>;
+    this.sending = next.catch(() => undefined);
+    const sent = await next;
+    const receipt = await this.o.provider.waitForTransaction(sent.hash, 1, 90_000);
+    if (!receipt) throw new Error(`${what}: not confirmed in 90 s ${sent.hash}`);
+    if (receipt.status === 0) throw new Error(`${what}: reverted ${sent.hash}`);
     this.log(`${what} ${sent.hash}`);
-    return receipt?.blockNumber;
+    return receipt.blockNumber;
   }
 
-  async houndTurn(m: MatchState) {
-    const history = await readHistory(this.o.contract, m.id, this.starts!, this.o.fromBlock);
+  /**
+   * While the player thinks, read the house's own sniff answers, so the next early hound turn needs
+   * no relayer round trip of its own. Once per round, in the background.
+   */
+  private warm(m: MatchState) {
+    if (m.hounds.toLowerCase() !== this.o.house.toLowerCase()) return;
+    const key = `${m.id}:${m.round}`;
+    if (this.warmed.has(key)) return;
+    this.warmed.add(key);
+    void readHistory(this.o.contract, m.id, this.starts!, this.o.fromBlock)
+      .then((h) => this.sniffsFor(m, h))
+      .catch(() => this.warmed.delete(key));
+  }
+
+  /** The house's own sniff answers for every round so far (decrypted once, then kept). */
+  private async sniffsFor(m: MatchState, history: MatchHistory) {
     const sniffs = new Map<number, boolean>();
     for (const r of history.rounds) {
       if (!r.sniffHandle) continue;
@@ -163,12 +243,82 @@ export class House {
       const v = this.sniffs.get(key);
       if (v !== undefined) sniffs.set(r.round, v);
     }
-    const turn = decideTurn(this.o.map, this.dist, m, history, sniffs);
-    const fees = await lowFees(this.o.provider);
-    return this.send(
-      `match ${m.id} round ${m.round}: hounds to ${turn.cells.join(",")} sniff ${turn.sniffer}`,
-      this.o.contract.houndTurn(m.id, turn.cells, turn.sniffer, fees),
+    return sniffs;
+  }
+
+  async houndTurn(m: MatchState) {
+    const history = await readHistory(this.o.contract, m.id, this.starts!, this.o.fromBlock);
+    const turn = decideTurn(this.o.map, this.dist, m, history, await this.sniffsFor(m, history));
+    return this.send(`match ${m.id} round ${m.round}: hounds to ${turn.cells.join(",")} sniff ${turn.sniffer}`, (ov) =>
+      this.o.contract.houndTurn(m.id, turn.cells, turn.sniffer, ov),
     );
+  }
+
+  /**
+   * The player's move was just broadcast (their browser tells us the hash): send the hounds' turn now
+   * instead of after the move lands. The hounds never depend on the move itself (it is encrypted);
+   * they plan from the public history, which the pending move only extends by "moved or dashed" and,
+   * if it settles the last round, by the published result. Sent with a slightly lower tip, so in the
+   * same block it is ordered after the move; if it lands first it reverts cheaply and the normal
+   * loop sends the turn once the move lands, as before.
+   */
+  async early(id: bigint, hash: string): Promise<string> {
+    if (this.earlyDone.has(`${id}:${hash}`)) return "seen";
+    this.earlyDone.add(`${id}:${hash}`);
+    const p = this.o.provider;
+    let tx = null;
+    for (let i = 0; i < 8 && !tx; i++) {
+      tx = await p.getTransaction(hash);
+      if (!tx) await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (!tx) return "tx not found";
+    if (tx.blockNumber) return "already mined";
+    if (tx.to?.toLowerCase() !== (await this.o.contract.getAddress()).toLowerCase()) return "not this contract";
+    const call = this.o.contract.interface.parseTransaction({ data: tx.data });
+    if (!call || !EARLY_CALLS.has(call.name) || BigInt(call.args[0]) !== id) return "not a move";
+    const m = await readMatch(this.o.contract, id);
+    if (m.hounds.toLowerCase() !== this.o.house.toLowerCase()) return "not a house chase";
+    if (tx.from.toLowerCase() !== m.quarry.toLowerCase()) return "not the player";
+    const settles = call.name.startsWith("settleAnd");
+    const dashed = call.name === "dash" || call.name === "settleAndDash";
+    let round = m.round;
+    let cover: number | undefined;
+    if (settles) {
+      if (m.phase !== Phase.Settling) return "nothing to settle";
+      const clear: string = call.args[1];
+      if (BigInt(dataSlice(clear, 0, 32)) !== 0n) return "caught";
+      if (m.round >= this.o.map.rounds) return "last round";
+      if (this.o.map.coverRounds.includes(m.round)) cover = Number(BigInt(dataSlice(clear, 32, 64)));
+      round = m.round + 1;
+    } else if (m.phase !== Phase.QuarryTurn) return "not the player's turn";
+    const key = `${id}:${round}:${Phase.HoundTurn}`;
+    if (this.acted.has(key)) return "already acted";
+
+    const history = await readHistory(this.o.contract, id, this.starts!, this.o.fromBlock);
+    if (settles) {
+      const r = history.rounds.find((x) => x.round === m.round);
+      if (!r) return "history behind";
+      r.caught = false;
+      if (cover !== undefined) r.cover = cover;
+    }
+    let rec = history.rounds.find((x) => x.round === round);
+    if (!rec) history.rounds.push((rec = { round, txs: [] }));
+    rec.dashed = dashed;
+    rec.houndsBefore = m.houndCells;
+    const sniffs = await this.sniffsFor(m, history);
+    const turn = decideTurn(this.o.map, this.dist, { ...m, round, phase: Phase.HoundTurn }, history, sniffs);
+    this.acted.set(key, Date.now());
+    try {
+      await this.send(
+        `match ${id} round ${round}: hounds to ${turn.cells.join(",")} sniff ${turn.sniffer} (early)`,
+        (ov) => this.o.contract.houndTurn(id, turn.cells, turn.sniffer, ov),
+        { gasLimit: EARLY_GAS, tip: DEFAULT_TIP / 2n },
+      );
+      return "sent";
+    } catch (e) {
+      this.acted.delete(key); // landed before the move: the normal loop takes the turn
+      throw e;
+    }
   }
 
   /** Whether the player has had their chance to settle the round inside their next move. */
@@ -188,20 +338,16 @@ export class House {
   async settle(m: MatchState) {
     const cover = this.o.map.coverRounds.includes(m.round);
     const r = await publicDecrypt(this.o.fhe, cover ? [m.caught, m.coverPos] : [m.caught]);
-    const fees = await lowFees(this.o.provider);
-    return this.send(
-      `match ${m.id} round ${m.round}: settled`,
-      this.o.contract.settleRound(m.id, r.abiEncodedClearValues, r.decryptionProof, fees),
+    return this.send(`match ${m.id} round ${m.round}: settled`, (ov) =>
+      this.o.contract.settleRound(m.id, r.abiEncodedClearValues, r.decryptionProof, ov),
     );
   }
 
   async publishRoute(m: MatchState) {
     const steps: string[] = await this.o.contract.getStepHandles(m.id);
     const r = await publicDecrypt(this.o.fhe, [m.den, ...steps]);
-    const fees = await lowFees(this.o.provider);
-    await this.send(
-      `match ${m.id}: route published`,
-      this.o.contract.publishRoute(m.id, r.abiEncodedClearValues, r.decryptionProof, fees),
+    await this.send(`match ${m.id}: route published`, (ov) =>
+      this.o.contract.publishRoute(m.id, r.abiEncodedClearValues, r.decryptionProof, ov),
     );
   }
 
@@ -209,7 +355,6 @@ export class House {
     const block = await this.o.provider.getBlock("latest");
     // Wait past the deadline: a lagging RPC node would still see the match as live and reject the claim.
     if (!block || block.timestamp <= m.lastAction + this.o.turnTimeout + TIMEOUT_GRACE_S) return;
-    const fees = await lowFees(this.o.provider);
-    await this.send(`match ${m.id}: timed out`, this.o.contract.claimTimeout(m.id, fees));
+    await this.send(`match ${m.id}: timed out`, (ov) => this.o.contract.claimTimeout(m.id, ov));
   }
 }
