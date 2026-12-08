@@ -1,0 +1,37 @@
+{
+  "name": "@quarry/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Quarry in the browser: play the hidden chase, replay verified routes",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "prettier --check src --ignore-path ../../.prettierignore",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/archivo": "^5.1.0",
+    "@fontsource/archivo-narrow": "^5.1.0",
+    "@quarry/client": "workspace:*",
+    "@quarry/core": "workspace:*",
+    "@zama-fhe/relayer-sdk": "0.4.1",
+    "ethers": "^6.13.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@fhevm/mock-utils": "0.4.2",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "prettier": "^3.4.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0"
+  }
+}

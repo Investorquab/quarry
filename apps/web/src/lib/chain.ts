@@ -1,0 +1,44 @@
+import { JsonRpcProvider, Wallet, type HDNodeWallet } from "ethers";
+import { quarryContract, type Fhe } from "@quarry/client";
+import { NET } from "./env";
+
+const KEY = "quarry.guest.v1";
+
+// no response cache: a match sends transactions back to back and must always see fresh state
+export const provider = new JsonRpcProvider(NET.rpcUrl, NET.chainId, { cacheTimeout: -1, staticNetwork: true });
+
+/**
+ * The guest key: made on first visit and kept in this browser, so a player starts without a wallet.
+ * It only ever holds a little test ETH from the drip; it can be exported from the header.
+ */
+export function guestWallet(): Wallet | HDNodeWallet {
+  let key = localStorage.getItem(KEY);
+  if (!key) {
+    key = Wallet.createRandom().privateKey;
+    localStorage.setItem(KEY, key);
+  }
+  return new Wallet(key, provider);
+}
+
+export function exportGuestKey(): string | null {
+  return localStorage.getItem(KEY);
+}
+
+export const readOnlyQuarry = quarryContract(NET.quarry, provider);
+
+let fhePromise: Promise<Fhe> | undefined;
+
+/** The Zama relayer SDK on Sepolia, or the mock on a local node. Created once, on first use. */
+export function getFhe(): Promise<Fhe> {
+  fhePromise ??= (async () => {
+    const sdk = await import("@zama-fhe/relayer-sdk/web");
+    await sdk.initSDK(); // loads the WASM; the mock needs it too, for user-decryption keypairs
+    if (NET.name === "localhost") {
+      const { createMockFhe } = await import("@quarry/client/mock");
+      return createMockFhe(provider);
+    }
+    return (await sdk.createInstance({ ...sdk.SepoliaConfig, network: NET.rpcUrl })) as unknown as Fhe;
+  })();
+  fhePromise.catch(() => (fhePromise = undefined));
+  return fhePromise;
+}

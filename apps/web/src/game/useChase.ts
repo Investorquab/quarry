@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ZeroAddress, formatEther, parseEther, type Contract } from "ethers";
+import { HEATH, manhattan, type Trail } from "@quarry/core";
+import {
+  Decryptor,
+  NO_SNIFF,
+  Phase,
+  encryptDirs,
+  lowFees,
+  publicDecrypt,
+  quarryContract,
+  readHistory,
+  readMatch,
+  trailFrom,
+  type MatchHistory,
+  type MatchState,
+} from "@quarry/client";
+import { guestWallet, getFhe, provider } from "../lib/chain";
+import { requestGas } from "../lib/api";
+import { NET } from "../lib/env";
+import { friendly } from "../lib/errors";
+
+const MATCH_KEY = "quarry.match.v1";
+const LOW_GAS = parseEther(NET.name === "localhost" ? "0.05" : "0.0005");
+const POLL_MS = NET.name === "localhost" ? 800 : 2500;
+/** If nobody settles a round for this long, the player's browser settles it (anyone may). */
+const SELF_SETTLE_AFTER_MS = 25_000;
+const START = [...HEATH.houndStarts] as [number, number, number];
+
+export type Status = { kind: "idle" } | { kind: "busy"; text: string } | { kind: "error"; text: string };
+
+export interface ChaseView {
+  address: string;
+  balance: string;
+  matchId?: bigint;
+  m?: MatchState;
+  history?: MatchHistory;
+  /** The den, then the cell after each secret step: known to this player only until the route is published. */
+  route: number[];
+  stepRounds: number[];
+  at?: number;
+  /** Every cell the hounds could believe the Quarry is on. */
+  trail?: Trail;
+  status: Status;
+}
+
+export function useChase() {
+  const walletRef = useRef(guestWallet());
+  const contractRef = useRef<Contract>(quarryContract(NET.quarry, walletRef.current));
+  const decryptorRef = useRef<Decryptor>();
+  const clearRef = useRef(new Map<string, number>());
+  const settlingSince = useRef<number>();
+  const [view, setView] = useState<ChaseView>(() => {
+    const saved = localStorage.getItem(MATCH_KEY);
+    return {
+      address: walletRef.current.address,
+      balance: "…",
+      matchId: saved ? BigInt(saved) : undefined,
+      route: [],
+      stepRounds: [],
+      status: { kind: "idle" },
+    };
+  });
+  const patch = useCallback((p: Partial<ChaseView>) => setView((v) => ({ ...v, ...p })), []);
+  const setStatus = useCallback((status: Status) => patch({ status }), [patch]);
+
+  const decryptor = useCallback(async () => {
+    decryptorRef.current ??= new Decryptor(await getFhe(), NET.quarry, walletRef.current);
+    return decryptorRef.current;
+  }, []);
+
+  /** Read the match, its public history, and decrypt this player's own steps. */
+  const refresh = useCallback(
+    async (id: bigint) => {
+      const c = contractRef.current;
+      const m = await readMatch(c, id);
+      if (m.quarry.toLowerCase() !== walletRef.current.address.toLowerCase()) return;
+      const [history, stepHandles, stepRounds] = await Promise.all([
+        readHistory(c, id, START, NET.fromBlock),
+        c.getStepHandles(id) as Promise<string[]>,
+        c.getStepRounds(id).then((r: bigint[]) => r.map(Number)),
+      ]);
+      const handles = [m.den, ...stepHandles];
+      const missing = handles.filter((h) => !clearRef.current.has(h.toLowerCase()));
+      if (missing.length) {
+        const d = await decryptor();
+        const res = await d.decrypt(missing);
+        for (const [h, v] of res) clearRef.current.set(h, Number(v));
+      }
+      const route = handles.map((h) => clearRef.current.get(h.toLowerCase()));
+      if (route.some((v) => v === undefined)) return;
+      const cells = route as number[];
+      // the hounds' sniffs are sealed to them, but the player can work out each answer from their own route
+      const sniffs = new Map<number, boolean>();
+      for (const r of history.rounds) {
+        if (r.sniffer === undefined || r.sniffer === NO_SNIFF || !r.houndsAfter) continue;
+        const last = stepRounds.lastIndexOf(r.round);
+        const pos = last >= 0 ? cells[last + 1] : cells[0];
+        sniffs.set(r.round, manhattan(pos, r.houndsAfter[r.sniffer]) <= HEATH.sniffRadius);
+      }
+      patch({
+        m,
+        history,
+        route: cells,
+        stepRounds,
+        at: cells[cells.length - 1],
+        trail: trailFrom(HEATH, history, sniffs),
+      });
+      return m;
+    },
+    [decryptor, patch],
+  );
+
+  // poll the match while it is on
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      const bal = await provider.getBalance(walletRef.current.address).catch(() => undefined);
+      if (bal !== undefined) patch({ balance: formatEther(bal) });
+      const id = view.matchId;
+      if (id === undefined) return;
+      try {
+        const m = await refresh(id);
+        if (!m) return;
+        if (m.phase === Phase.Settling) {
+          settlingSince.current ??= Date.now();
+          if (Date.now() - settlingSince.current > SELF_SETTLE_AFTER_MS) await settleMyself(m);
+        } else settlingSince.current = undefined;
+      } catch (e) {
+        console.warn(e);
+      }
+    };
+    const settleMyself = async (m: MatchState) => {
+      settlingSince.current = Date.now();
+      const cover = HEATH.coverRounds.includes(m.round);
+      const r = await publicDecrypt(await getFhe(), cover ? [m.caught, m.coverPos] : [m.caught]);
+      const tx = await contractRef.current.settleRound(
+        m.id,
+        r.abiEncodedClearValues,
+        r.decryptionProof,
+        await lowFees(provider),
+      );
+      await tx.wait();
+    };
+    const loop = async () => {
+      while (!stop) {
+        await tick();
+        await new Promise((r) => setTimeout(r, POLL_MS));
+      }
+    };
+    void loop();
+    return () => {
+      stop = true;
+    };
+  }, [view.matchId, refresh, patch]);
+
+  const ensureGas = useCallback(async () => {
+    const addr = walletRef.current.address;
+    if ((await provider.getBalance(addr)) >= LOW_GAS) return;
+    setStatus({ kind: "busy", text: "Getting free test gas for your guest key…" });
+    const res = await requestGas(addr);
+    if (!res.ok) throw new Error(`The faucet said: ${res.reason}`);
+    for (let i = 0; i < 60 && (await provider.getBalance(addr)) < LOW_GAS; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }, [setStatus]);
+
+  const start = useCallback(async () => {
+    try {
+      await ensureGas();
+      setStatus({ kind: "busy", text: "Loading the encryption keys…" });
+      await getFhe();
+      setStatus({ kind: "busy", text: "Drawing your den with on-chain randomness…" });
+      const c = contractRef.current;
+      const rc = await (await c.createMatch(ZeroAddress, await lowFees(provider))).wait();
+      const ev = (rc!.logs as { topics: string[]; data: string }[])
+        .map((l) => c.interface.parseLog(l))
+        .find((e) => e?.name === "MatchCreated");
+      const id: bigint = ev!.args.matchId;
+      localStorage.setItem(MATCH_KEY, id.toString());
+      clearRef.current.clear();
+      setStatus({ kind: "busy", text: "Decrypting your den (only you can)…" });
+      patch({
+        matchId: id,
+        route: [],
+        stepRounds: [],
+        at: undefined,
+        m: undefined,
+        history: undefined,
+        trail: undefined,
+      });
+      for (let i = 0; i < 40; i++) {
+        if (await refresh(id)) break;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      setStatus({ kind: "idle" });
+    } catch (e) {
+      setStatus({ kind: "error", text: friendly(e) });
+    }
+  }, [ensureGas, patch, refresh, setStatus]);
+
+  const play = useCallback(
+    async (dirs: number[]) => {
+      const id = view.matchId;
+      if (id === undefined) return;
+      try {
+        await ensureGas();
+        setStatus({ kind: "busy", text: dirs.length > 1 ? "Sealing your dash…" : "Sealing your move…" });
+        const enc = await encryptDirs(await getFhe(), NET.quarry, walletRef.current.address, dirs);
+        setStatus({ kind: "busy", text: "Sending it to the contract, which checks it without seeing it…" });
+        const c = contractRef.current;
+        const fees = await lowFees(provider);
+        const tx =
+          dirs.length > 1
+            ? await c.dash(id, enc.handles[0], enc.handles[1], enc.proof, fees)
+            : await c.move(id, enc.handles[0], enc.proof, fees);
+        await tx.wait();
+        setStatus({ kind: "idle" });
+        await refresh(id);
+      } catch (e) {
+        setStatus({ kind: "error", text: friendly(e) });
+      }
+    },
+    [ensureGas, refresh, setStatus, view.matchId],
+  );
+
+  const leave = useCallback(() => {
+    localStorage.removeItem(MATCH_KEY);
+    clearRef.current.clear();
+    patch({
+      matchId: undefined,
+      m: undefined,
+      history: undefined,
+      route: [],
+      stepRounds: [],
+      at: undefined,
+      trail: undefined,
+      status: { kind: "idle" },
+    });
+  }, [patch]);
+
+  return { view, start, play, leave, dismiss: () => setStatus({ kind: "idle" }) };
+}
