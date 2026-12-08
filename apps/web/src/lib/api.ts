@@ -31,3 +31,23 @@ export async function fetchStats(): Promise<Stats | null> {
     return null;
   }
 }
+
+/** One chase as the service's index lists it. `outcome` is the contract's Outcome (0 while playing). */
+export interface ChaseSummary {
+  id: string;
+  quarry: string;
+  startedAt: number;
+  rounds: number;
+  outcome: number;
+  endedAt?: number;
+  routeLegal?: boolean;
+}
+
+export async function fetchChases(quarry?: string): Promise<ChaseSummary[] | null> {
+  try {
+    const res = await fetch(`${API}/api/chases${quarry ? `?quarry=${quarry}` : ""}`);
+    return res.ok ? res.json() : null;
+  } catch {
+    return null;
+  }
+}

@@ -33,15 +33,17 @@ export interface BoardProps {
   onCell?: (c: number) => void;
   /** How much of the route to draw, for the replay (default all). */
   drawn?: number;
-  checked?: boolean;
+  /** Route steps whose proof has been checked: true for all, or the last checked route index. */
+  checked?: boolean | number;
 }
 
 export function Board(p: BoardProps) {
   const { map } = p;
   const cells = useMemo(() => Array.from({ length: CELLS }, (_, c) => c), []);
   const route = p.drawn === undefined ? p.route : p.route?.slice(0, p.drawn + 1);
-  // collapse holds: a control circle per distinct stop
-  const stops = route?.filter((c, i) => i === 0 || c !== route[i - 1]) ?? [];
+  // collapse holds: a control circle per distinct stop, remembering the route index it was reached at
+  const stops = (route ?? []).flatMap((c, i) => (i === 0 || c !== route![i - 1] ? [{ c, at: i }] : []));
+  const isChecked = (at: number) => (typeof p.checked === "number" ? at <= p.checked : !!p.checked);
   const r = map.sniffRadius + 0.5;
 
   return (
@@ -98,8 +100,10 @@ export function Board(p: BoardProps) {
             <rect x={x(c) * S + 4} y={y(c) * S + 4} width={S - 8} height={S - 8} />
           </g>
         ))}
-        {stops.length > 1 && <polyline className="course" points={stops.map((c) => `${cx(c)},${cy(c)}`).join(" ")} />}
-        {stops.map((c, i) =>
+        {stops.length > 1 && (
+          <polyline className="course" points={stops.map(({ c }) => `${cx(c)},${cy(c)}`).join(" ")} />
+        )}
+        {stops.map(({ c, at }, i) =>
           i === 0 ? (
             <polygon
               key="start"
@@ -107,12 +111,13 @@ export function Board(p: BoardProps) {
               points={`${cx(c)},${cy(c) - 17} ${cx(c) + 15},${cy(c) + 10} ${cx(c) - 15},${cy(c) + 10}`}
             />
           ) : (
-            <g key={`s${i}`} className={`control ${p.checked ? "checked" : ""}`}>
+            <g key={`s${i}`} className={`control ${isChecked(at) ? "checked" : ""}`}>
               <circle cx={cx(c)} cy={cy(c)} r={14} />
               {i === stops.length - 1 && <circle cx={cx(c)} cy={cy(c)} r={9} />}
               <text x={cx(c) + 15} y={cy(c) - 13}>
                 {i}
               </text>
+              {isChecked(at) && <path className="tick" d={`M${cx(c) - 6} ${cy(c)} l4 4 l8 -9`} />}
             </g>
           ),
         )}

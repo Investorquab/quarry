@@ -1,0 +1,23 @@
+import { NET } from "./env";
+
+/**
+ * Who can read what, as the contract's access list sets it (Quarry.sol: FHE.allow and
+ * makePubliclyDecryptable). Keep in step with the contract.
+ */
+export const HIDDEN: { what: string; cols: [string, string, string, string] }[] = [
+  { what: "Your cell, each round", cols: ["yes", "no", "no", "public: the route is published"] },
+  { what: "Your starting den", cols: ["yes", "no", "no", "public"] },
+  { what: "A sniff's answer (near or not)", cols: ["you can work it out", "yes", "no", "stays sealed"] },
+  { what: "Caught or not, each round", cols: ["yes", "yes", "yes, with a proof", "public"] },
+  { what: "Your cell after rounds 3 and 6", cols: ["yes", "yes", "yes, with a proof", "public"] },
+  { what: "Where the hounds are", cols: ["yes", "yes", "yes", "public"] },
+];
+
+export const REPO = "https://github.com/Investorquab/quarry";
+
+export const LINKS: { label: string; href: string; note?: string }[] = [
+  ...(NET.explorer ? [{ label: "The contract on Etherscan", href: `${NET.explorer}/address/${NET.quarry}` }] : []),
+  { label: "The contract source", href: `${REPO}/blob/main/contracts/contracts/Quarry.sol` },
+  { label: "The contract tests", href: `${REPO}/tree/main/contracts/test`, note: "61 tests, run with the FHE mock" },
+  { label: "The repository", href: REPO },
+];

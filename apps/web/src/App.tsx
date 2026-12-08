@@ -3,6 +3,9 @@ import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { formatEther } from "ethers";
 import { Play } from "./pages/Play";
 import { Chase } from "./pages/Chase";
+import { Chases } from "./pages/Chases";
+import { Fair } from "./pages/Fair";
+import { Landing } from "./pages/Landing";
 import { exportGuestKey, guestWallet, provider } from "./lib/chain";
 import { NET } from "./lib/env";
 
@@ -58,14 +61,18 @@ export function App() {
         </Link>
         <nav>
           <NavLink to="/play">Play</NavLink>
+          <NavLink to="/chases">Chases</NavLink>
+          <NavLink to="/fair">How it&apos;s fair</NavLink>
         </nav>
         <GuestChip />
       </header>
       <Routes>
-        <Route path="/" element={<Navigate to="/play" replace />} />
+        <Route path="/" element={<Landing />} />
         <Route path="/play" element={<Play />} />
         <Route path="/chase/:id" element={<Chase />} />
-        <Route path="*" element={<Navigate to="/play" replace />} />
+        <Route path="/chases" element={<Chases />} />
+        <Route path="/fair" element={<Fair />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
   );

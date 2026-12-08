@@ -43,7 +43,7 @@ async function main() {
     fromBlock: cfg.net.fromBlock,
     turnTimeout: Number(await contract.turnTimeout()),
   });
-  const stats = new StatsIndexer(contract, provider, cfg.net.fromBlock);
+  const stats = new StatsIndexer(contract, provider, cfg.net.fromBlock, cfg.net.name === "localhost" ? 0 : undefined);
   const drip = new Drip(dripWallet, new DripLimiter(cfg.dripAmount, cfg.dripDailyCap, Date.now, cfg.dripPerIp));
 
   const server = makeServer({

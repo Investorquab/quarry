@@ -4,7 +4,8 @@ import { HEATH, distances, manhattan } from "@quarry/core";
 import { Outcome, Phase, linkHounds, type MatchHistory, type MatchState } from "@quarry/client";
 import { DripLimiter } from "../src/drip.js";
 import { decideTurn } from "../src/house.js";
-import { median } from "../src/stats.js";
+import { StatsIndexer, median } from "../src/stats.js";
+import type { Contract, Provider } from "ethers";
 
 const A = "0x1111111111111111111111111111111111111111";
 const B = "0x2222222222222222222222222222222222222222";
@@ -53,6 +54,48 @@ describe("DripLimiter", () => {
 
   it("rejects something that is not an address", () => {
     expect(make().l.check("0x123", "ip").ok).toBe(false);
+  });
+});
+
+describe("StatsIndexer", () => {
+  const ev = (blockNumber: number, eventName: string, args: Record<string, unknown>) => ({
+    blockNumber,
+    index: 0,
+    eventName,
+    args,
+  });
+  const events = [
+    ev(1, "MatchCreated", { matchId: 1n, quarry: A }),
+    ev(2, "MatchCreated", { matchId: 2n, quarry: B }),
+    ev(3, "QuarryMoved", { matchId: 1n, round: 1n, dashed: true }),
+    ev(5, "RoundSettled", { matchId: 1n, round: 1n, caught: true }),
+    ev(5, "MatchEnded", { matchId: 1n, outcome: 2n, round: 1n }),
+    ev(6, "RouteChecked", { matchId: 1n, legal: true }),
+  ];
+  const contract = {
+    queryFilter: async (_f: string, from: number, to: number) =>
+      events.filter((e) => e.blockNumber >= from && e.blockNumber <= to),
+  } as unknown as Contract;
+  const provider = {
+    getBlockNumber: async () => 8,
+    getBlock: async (n: number) => ({ timestamp: 1000 + n * 12 }),
+  } as unknown as Provider;
+
+  it("counts proofs and lists chases newest first, per player", async () => {
+    const idx = new StatsIndexer(contract, provider, 0);
+    const s = await idx.update();
+    expect(s).toMatchObject({ chases: 2, finished: 1, caught: 1, movesChecked: 2, proofsVerified: 2, block: 6 });
+    expect(s.medianRoundSeconds).toBe(24);
+    expect(idx.list().map((c) => c.id)).toEqual(["2", "1"]);
+    expect(idx.list({ quarry: A.toUpperCase().replace("0X", "0x") })).toEqual([
+      { id: "1", quarry: A, startedAt: 1012, rounds: 1, outcome: 2, endedAt: 1060, routeLegal: true },
+    ]);
+  });
+
+  it("stays two blocks behind the head", async () => {
+    const idx = new StatsIndexer(contract, { ...provider, getBlockNumber: async () => 5 } as Provider, 0);
+    expect((await idx.update()).block).toBe(3);
+    expect(idx.list({ quarry: A })[0].outcome).toBe(0);
   });
 });
 

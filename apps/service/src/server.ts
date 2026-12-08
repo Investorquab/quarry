@@ -28,7 +28,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   return v && typeof v === "object" ? v : {};
 }
 
-/** A small JSON API: GET /api/health, GET /api/stats, POST /api/drip {address}. */
+/** A small JSON API: GET /api/health, /api/stats, /api/chases[?quarry=0x…], POST /api/drip {address}. */
 export function makeServer(d: ServerDeps): Server {
   const send = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, {
@@ -43,10 +43,17 @@ export function makeServer(d: ServerDeps): Server {
 
   return createServer(async (req, res) => {
     try {
-      const path = (req.url ?? "/").split("?")[0];
+      const url = new URL(req.url ?? "/", "http://local");
+      const path = url.pathname;
       if (req.method === "OPTIONS") return send(res, 204, null);
       if (req.method === "GET" && path === "/api/health") return send(res, 200, await d.health());
       if (req.method === "GET" && path === "/api/stats") return send(res, 200, d.stats.stats);
+      if (req.method === "GET" && path === "/api/chases") {
+        const quarry = url.searchParams.get("quarry") ?? undefined;
+        if (quarry !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(quarry))
+          return send(res, 400, { error: "bad address" });
+        return send(res, 200, d.stats.list({ quarry }));
+      }
       if (req.method === "POST" && path === "/api/drip") {
         const { address } = await readJson(req);
         if (typeof address !== "string") return send(res, 400, { ok: false, reason: "address required" });

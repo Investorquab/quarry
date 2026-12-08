@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { DIRS, Dir, HEATH, HOUNDS, label, quarryStep, towards } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory } from "@quarry/client";
+import { TxLink } from "../components/TxLink";
 import { Board, HOUND_LETTERS } from "../components/Board";
 import { useChase } from "../game/useChase";
 import { NET } from "../lib/env";
@@ -19,15 +20,6 @@ const KEYS: Record<string, Dir> = {
 };
 
 /** A link to the transaction on the block explorer; nothing on a local chain, which has none. */
-function TxLink({ hash, children }: { hash?: string; children: React.ReactNode }) {
-  const url = hash ? txUrl(NET, hash) : undefined;
-  return url ? (
-    <a href={url} target="_blank" rel="noreferrer">
-      {children}
-    </a>
-  ) : null;
-}
-
 function Rules({ onStart, busy }: { onStart: () => void; busy: boolean }) {
   return (
     <section className="intro">

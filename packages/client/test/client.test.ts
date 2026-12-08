@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { HEATH, Trail, quarryStep, sniffAnswer, type Dir } from "@quarry/core";
-import { NO_SNIFF, isNotReady, linkHounds, trailFrom, type MatchHistory, type RoundRecord } from "../src/index.js";
+import {
+  NO_SNIFF,
+  isNotReady,
+  tryToFind,
+  type Fhe,
+  linkHounds,
+  trailFrom,
+  type MatchHistory,
+  type RoundRecord,
+} from "../src/index.js";
 
 const START = [...HEATH.houndStarts] as [number, number, number];
 
@@ -97,5 +106,46 @@ describe("pickFromPack", () => {
     expect(pickFromPack(pack, [3]).handles).toEqual(["e"]);
     expect(pickFromPack(pack, [0, 0]).handles).toEqual(["n", "n2"]);
     expect(pickFromPack(pack, [2, 1]).proof).toBe("0xp");
+  });
+});
+
+describe("tryToFind", () => {
+  const H = "0x" + "ab".repeat(32);
+  const fake = (userDecrypt: () => Promise<never>): Fhe =>
+    ({
+      generateKeypair: () => ({ publicKey: "0x01", privateKey: "0x02" }),
+      createEIP712: () => ({
+        domain: { name: "test", version: "1", chainId: 1 },
+        types: { UserDecryptRequestVerification: [{ name: "publicKey", type: "bytes" }] },
+        message: { publicKey: "0x01" },
+      }),
+      userDecrypt,
+    }) as unknown as Fhe;
+
+  it("reports a refusal once, without retrying", async () => {
+    let calls = 0;
+    const r = await tryToFind(
+      fake(async () => {
+        calls++;
+        throw new Error(`User 0xabc is not authorized to user decrypt handle ${H}!`);
+      }),
+      "0x" + "11".repeat(20),
+      H,
+    );
+    expect(calls).toBe(1);
+    expect(r).toMatchObject({ refused: true, handle: H });
+    expect(r.value).toBeUndefined();
+    expect(r.stranger).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  });
+
+  it("tells an outage apart from a refusal", async () => {
+    const r = await tryToFind(
+      fake(async () => {
+        throw new Error("fetch failed");
+      }),
+      "0x" + "11".repeat(20),
+      H,
+    );
+    expect(r.refused).toBe(false);
   });
 });

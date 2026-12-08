@@ -20,10 +20,25 @@ export interface Stats {
   block: number;
 }
 
+/** One chase as the Chases page lists it, built from its public events only. */
+export interface ChaseSummary {
+  id: string;
+  quarry: string;
+  startedAt: number;
+  /** Rounds the Quarry has moved in. */
+  rounds: number;
+  /** 0 while playing, then 1 escaped, 2 caught, 3 timed out (the contract's Outcome). */
+  outcome: number;
+  endedAt?: number;
+  /** Set once the route is published: whether every step checked out. */
+  routeLegal?: boolean;
+}
+
 const OUTCOME_ESCAPED = 1;
 const OUTCOME_CAUGHT = 2;
 const CHUNK = 9_000;
-const HEAD_LAG = 2;
+/** Blocks to stay behind the head on a public RPC, where load-balanced nodes can lag. */
+export const HEAD_LAG = 2;
 
 function isEventLog(l: Log | EventLog): l is EventLog {
   return "args" in l;
@@ -41,6 +56,7 @@ export class StatsIndexer {
   private blockTime = new Map<number, number>();
   private moveTime = new Map<string, number>();
   private roundSeconds: number[] = [];
+  private chases = new Map<string, ChaseSummary>();
   readonly stats: Stats = {
     chases: 0,
     finished: 0,
@@ -60,6 +76,8 @@ export class StatsIndexer {
     readonly contract: Contract,
     readonly provider: Provider,
     fromBlock: number,
+    /** 0 on a local node, which only makes a block when a transaction arrives. */
+    readonly headLag = HEAD_LAG,
   ) {
     this.next = fromBlock;
   }
@@ -76,7 +94,7 @@ export class StatsIndexer {
   /** Read new events since the last call, in chunks public RPCs accept. */
   async update(): Promise<Stats> {
     // Stay a few blocks behind the head: load-balanced RPCs can answer from a node that lags.
-    const head = (await this.provider.getBlockNumber()) - HEAD_LAG;
+    const head = (await this.provider.getBlockNumber()) - this.headLag;
     while (this.next <= head) {
       const to = Math.min(head, this.next + CHUNK);
       const logs = (await this.contract.queryFilter("*", this.next, to)).filter(isEventLog);
@@ -90,16 +108,33 @@ export class StatsIndexer {
     return this.stats;
   }
 
+  /** Newest first; only one player's chases when `quarry` is given. */
+  list(opts: { quarry?: string; limit?: number } = {}): ChaseSummary[] {
+    const who = opts.quarry?.toLowerCase();
+    const all = [...this.chases.values()].filter((c) => !who || c.quarry === who);
+    return all.reverse().slice(0, Math.min(opts.limit ?? 50, 200));
+  }
+
   private async apply(e: EventLog) {
     const s = this.stats;
     switch (e.eventName) {
       case "MatchCreated":
         s.chases++;
+        this.chases.set(String(e.args.matchId), {
+          id: String(e.args.matchId),
+          quarry: String(e.args.quarry).toLowerCase(),
+          startedAt: await this.time(e.blockNumber),
+          rounds: 0,
+          outcome: 0,
+        });
         break;
-      case "QuarryMoved":
+      case "QuarryMoved": {
         s.movesChecked += e.args.dashed ? 2 : 1;
+        const c = this.chases.get(String(e.args.matchId));
+        if (c) c.rounds = Math.max(c.rounds, Number(e.args.round));
         this.moveTime.set(`${e.args.matchId}:${e.args.round}`, await this.time(e.blockNumber));
         break;
+      }
       case "RoundSettled": {
         s.roundsSettled++;
         s.proofsVerified++;
@@ -107,16 +142,25 @@ export class StatsIndexer {
         if (moved !== undefined) this.roundSeconds.push((await this.time(e.blockNumber)) - moved);
         break;
       }
-      case "MatchEnded":
+      case "MatchEnded": {
         s.finished++;
+        const c = this.chases.get(String(e.args.matchId));
+        if (c) {
+          c.outcome = Number(e.args.outcome);
+          c.endedAt = await this.time(e.blockNumber);
+        }
         if (Number(e.args.outcome) === OUTCOME_ESCAPED) s.escaped++;
         if (Number(e.args.outcome) === OUTCOME_CAUGHT) s.caught++;
         break;
-      case "RouteChecked":
+      }
+      case "RouteChecked": {
         s.routesVerified++;
         s.proofsVerified++;
         if (!e.args.legal) s.routeMismatches++;
+        const c = this.chases.get(String(e.args.matchId));
+        if (c) c.routeLegal = e.args.legal;
         break;
+      }
     }
   }
 }

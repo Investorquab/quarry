@@ -1,48 +1,96 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { HEATH, label } from "@quarry/core";
-import { Outcome, readHistory, readMatch, txUrl, type MatchHistory, type MatchState } from "@quarry/client";
+import { HEATH, HOUNDS, label } from "@quarry/core";
+import { NO_SNIFF, Outcome, readHistory, readMatch, type MatchHistory, type MatchState } from "@quarry/client";
 import { Board } from "../components/Board";
+import { FindQuarry } from "../components/FindQuarry";
+import { TxLink } from "../components/TxLink";
 import { readOnlyQuarry } from "../lib/chain";
 import { NET } from "../lib/env";
 
 const START = [...HEATH.houndStarts] as [number, number, number];
-const STEP_MS = 650;
+const STEP_MS = 700;
 
-/** The replay of one finished chase: the published route draws itself over the hounds' moves. */
-export function Chase() {
-  const { id } = useParams();
+function outcomeLine(m: MatchState): string {
+  if (m.outcome === Outcome.Escaped) return "The Quarry got away";
+  if (m.outcome === Outcome.Caught) return `Caught in round ${m.round}`;
+  if (m.outcome === Outcome.None) return "Still being played";
+  if (m.outcome === Outcome.QuarryTimedOut) return "The Quarry ran out of time";
+  return "The hounds ran out of time";
+}
+
+/** Load one chase's state and public history, and reload it while it is still being played. */
+function useChaseData(id: string | undefined) {
   const [m, setM] = useState<MatchState>();
   const [h, setH] = useState<MatchHistory>();
   const [error, setError] = useState<string>();
-  const [drawn, setDrawn] = useState(0);
-
   useEffect(() => {
-    if (!id || !/^\d+$/.test(id)) return setError("No such chase.");
+    if (!id || !/^\d+$/.test(id)) return setError("There is no chase with that number.");
     const matchId = BigInt(id);
-    Promise.all([readMatch(readOnlyQuarry, matchId), readHistory(readOnlyQuarry, matchId, START, NET.fromBlock)])
-      .then(([mm, hh]) => {
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const count = await readOnlyQuarry.matchCount();
+        if (matchId < 1n || matchId > count) return setError(`There is no chase #${id} yet.`);
+        const [mm, hh] = await Promise.all([
+          readMatch(readOnlyQuarry, matchId),
+          readHistory(readOnlyQuarry, matchId, START, NET.fromBlock),
+        ]);
+        if (stop) return;
         setM(mm);
         setH(hh);
-      })
-      .catch((e) => setError(String(e?.shortMessage ?? e?.message ?? e)));
+        if (!hh.route) timer = setTimeout(load, 6000);
+      } catch (e) {
+        if (!stop) setError(String((e as { shortMessage?: string; message?: string })?.shortMessage ?? e));
+      }
+    };
+    load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
   }, [id]);
+  return { m, h, error };
+}
 
-  const route = h?.route ? [h.route.den, ...h.route.cells] : undefined;
+/**
+ * The replay of one chase: the published route draws itself over the hounds' moves, and each step is
+ * marked as the contract's check of it is passed. Every round links its transactions.
+ */
+export function Chase() {
+  const { id } = useParams();
+  const { m, h, error } = useChaseData(id);
+  const [drawn, setDrawn] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [copied, setCopied] = useState(false);
+
+  const route = useMemo(() => (h?.route ? [h.route.den, ...h.route.cells] : undefined), [h?.route]);
+  const last = route ? route.length - 1 : 0;
+
   useEffect(() => {
-    if (!route) return;
-    setDrawn(0);
-    const t = setInterval(() => setDrawn((d) => (d >= route.length - 1 ? d : d + 1)), STEP_MS);
+    if (!route || !playing) return;
+    const t = setInterval(() => setDrawn((d) => (d >= last ? d : d + 1)), STEP_MS);
     return () => clearInterval(t);
-  }, [h?.route]);
+  }, [route, playing, last]);
+  useEffect(() => {
+    if (route && drawn >= last) setPlaying(false);
+  }, [route, drawn, last]);
 
   if (error) return <main className="page">{error}</main>;
-  if (!m || !h) return <main className="page">Loading the chase from the chain…</main>;
+  if (!m || !h) return <main className="page">Reading the chase from the chain…</main>;
 
-  // hounds as they stood when the step being drawn was taken
-  const stepRound = drawn === 0 ? 1 : (h.route?.stepRounds[drawn - 1] ?? 1);
-  const hounds = h.rounds[stepRound - 1]?.houndsBefore ?? START;
-  const done = route !== undefined && drawn >= route.length - 1;
+  const stepRounds = h.route?.stepRounds ?? [];
+  // the round of the step being drawn; the hounds stand where they did when it was taken
+  const nowRound = drawn === 0 ? 0 : (stepRounds[drawn - 1] ?? 1);
+  const hounds = h.rounds[Math.max(nowRound, 1) - 1]?.houndsBefore ?? START;
+  const legal = h.route?.legal;
+
+  const share = async () => {
+    await navigator.clipboard?.writeText(location.href);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
 
   return (
     <main className="play">
@@ -50,37 +98,116 @@ export function Chase() {
         <div className="board-head">
           <h1>Chase #{m.id.toString()}</h1>
           <p className="sub">
-            {m.outcome === Outcome.Escaped
-              ? "The Quarry got away"
-              : m.outcome === Outcome.Caught
-                ? `Caught in round ${m.round}`
-                : "Ended on a timeout"}
+            {outcomeLine(m)} · {h.rounds.filter((r) => r.caught !== undefined).length} rounds
             {route ? ` · started at ${label(route[0])}` : ""}
           </p>
         </div>
         <div className="board">
-          <Board map={HEATH} hounds={hounds} route={route} drawn={drawn} checked={done && h.route?.legal} />
+          <Board
+            map={HEATH}
+            hounds={route ? hounds : m.houndCells}
+            route={route}
+            drawn={drawn}
+            checked={legal ? drawn : undefined}
+            covers={h.rounds.flatMap((r) => (r.cover !== undefined && r.round <= nowRound ? [r.cover] : []))}
+          />
         </div>
+        {route && (
+          <div className="replay-bar">
+            <button
+              onClick={() => {
+                if (drawn >= last) setDrawn(0);
+                setPlaying((p) => !p || drawn >= last);
+              }}
+            >
+              {playing ? "Pause" : drawn >= last ? "Replay" : "Play"}
+            </button>
+            <button onClick={() => (setPlaying(false), setDrawn((d) => Math.max(0, d - 1)))} aria-label="Step back">
+              ‹
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={last}
+              value={drawn}
+              aria-label="Step"
+              onChange={(e) => (setPlaying(false), setDrawn(Number(e.target.value)))}
+            />
+            <button onClick={() => (setPlaying(false), setDrawn((d) => Math.min(last, d + 1)))} aria-label="Step on">
+              ›
+            </button>
+            <span className="fine">
+              step {drawn} of {last}
+            </span>
+          </div>
+        )}
       </section>
       <aside>
         <h2>The proof</h2>
         {h.route ? (
-          <p className={h.route.legal ? "ok" : "bad"}>
-            {h.route.legal
-              ? `All ${h.route.cells.length} secret steps were published with the KMS proof and checked on chain: each one a hold or one step to an open cell no hound stood on.`
+          <p className={legal ? "ok" : "bad"}>
+            {legal
+              ? `When the chase ended, its ${h.route.cells.length} secret steps were published with Zama's decryption proof, and the contract replayed every one: each is a hold or one step to an open cell no hound stood on.`
               : "The published route has an illegal step."}{" "}
-            {txUrl(NET, h.route.hash) && (
-              <a href={txUrl(NET, h.route.hash)} target="_blank" rel="noreferrer">
-                See the transaction
-              </a>
-            )}
+            <TxLink hash={h.route.hash}>See the check</TxLink>
           </p>
         ) : (
-          <p className="fine">The route has not been published yet. It is published as soon as the chase ends.</p>
+          <p className="fine">
+            {m.outcome === Outcome.None
+              ? "The route stays sealed while the chase is on. It is published, with a proof, the moment it ends."
+              : "The route is being published now. This page updates by itself."}
+          </p>
         )}
-        <p>
+        <h2>Round by round</h2>
+        <div className="record">
+          {h.rounds.map((r) => {
+            const tx = (k: "move" | "hounds" | "settle") => r.txs.find((t) => t.kind === k)?.hash;
+            const steps = stepRounds.flatMap((s, k) => (s === r.round ? [k + 1] : []));
+            const passed = steps.length > 0 && steps.every((k) => k <= drawn);
+            return (
+              <div key={r.round} className={`round-rec ${nowRound === r.round ? "now" : ""}`}>
+                <div className="rnum">
+                  Round {r.round} {legal && passed && <span className="ok">✓ checked</span>}
+                </div>
+                {r.dashed !== undefined && (
+                  <div className="row">
+                    {r.dashed ? "Dashed" : "Moved"} in secret
+                    {steps.length > 0 && route && `: ${steps.map((k) => label(route[k])).join(" → ")}`}.{" "}
+                    <TxLink hash={tx("move")}>tx</TxLink>
+                  </div>
+                )}
+                {r.houndsAfter && (
+                  <div className="row">
+                    Hounds to {r.houndsAfter.map(label).join(", ")}
+                    {r.sniffer !== undefined && r.sniffer !== NO_SNIFF
+                      ? `; ${HOUNDS[r.sniffer].name} sniffed`
+                      : ""}. <TxLink hash={tx("hounds")}>tx</TxLink>
+                  </div>
+                )}
+                {r.caught !== undefined && (
+                  <div className="row">
+                    {r.caught ? <strong className="bad">Caught.</strong> : "Not caught."}
+                    {r.cover !== undefined && <> Broke cover at {label(r.cover)}.</>} Answer decrypted with a proof the
+                    contract verified. <TxLink hash={tx("settle")}>tx</TxLink>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="end-actions">
+          <button onClick={share}>{copied ? "Link copied" : "Copy the replay link"}</button>
           <Link to="/play">Play a chase</Link>
-        </p>
+        </div>
+        {m.outcome === Outcome.None && (
+          <>
+            <h2>Try it yourself</h2>
+            <p className="fine">
+              This chase is still on. Ask the relayer where the Quarry is, from a key that isn&apos;t the player&apos;s.
+            </p>
+            <FindQuarry matchId={m.id} />
+          </>
+        )}
       </aside>
     </main>
   );

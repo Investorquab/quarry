@@ -1,4 +1,4 @@
-import { hexlify, type Signer, type TypedDataField } from "ethers";
+import { Wallet, hexlify, type Signer, type TypedDataField } from "ethers";
 
 /**
  * The part of a Zama FHEVM instance Quarry uses. Both the relayer SDK (Sepolia) and the
@@ -110,30 +110,33 @@ export class Decryptor {
     return this.session;
   }
 
-  async decrypt(handles: string[]): Promise<Map<string, bigint | boolean>> {
+  /** `tries`: how often to retry while the relayer has not caught up (1 means no retries). */
+  async decrypt(handles: string[], tries?: number): Promise<Map<string, bigint | boolean>> {
     const live = handles.filter((h) => h && h !== ZERO);
     const out = new Map<string, bigint | boolean>();
     if (live.length === 0) return out;
     const s = await this.auth();
     const user = await this.signer.getAddress();
-    const res = await retry(() =>
-      this.fhe.userDecrypt(
-        live.map((handle) => ({ handle, contractAddress: this.contract })),
-        s.privateKey,
-        s.publicKey,
-        s.signature.replace(/^0x/, ""),
-        [this.contract],
-        user,
-        s.start,
-        this.days,
-      ),
+    const res = await retry(
+      () =>
+        this.fhe.userDecrypt(
+          live.map((handle) => ({ handle, contractAddress: this.contract })),
+          s.privateKey,
+          s.publicKey,
+          s.signature.replace(/^0x/, ""),
+          [this.contract],
+          user,
+          s.start,
+          this.days,
+        ),
+      { tries },
     );
     for (const [k, v] of Object.entries(res)) out.set(k.toLowerCase(), typeof v === "string" ? BigInt(v) : v);
     return out;
   }
 
-  async decryptOne(handle: string): Promise<bigint | boolean | undefined> {
-    return (await this.decrypt([handle])).get(handle.toLowerCase());
+  async decryptOne(handle: string, tries?: number): Promise<bigint | boolean | undefined> {
+    return (await this.decrypt([handle], tries)).get(handle.toLowerCase());
   }
 }
 
@@ -161,4 +164,35 @@ export async function encryptPack(fhe: Fhe, contract: string, user: string): Pro
 export function pickFromPack(pack: DirPack, dirs: number[]): Encrypted {
   const h = dirs.length > 1 ? [pack.handles[dirs[0]], pack.handles[5 + dirs[1]]] : [pack.handles[dirs[0]]];
   return { handles: h, proof: pack.proof };
+}
+
+/** What happened when a stranger asked to read the Quarry's hidden cell. */
+export interface FindAttempt {
+  /** The fresh address that asked. */
+  stranger: string;
+  handle: string;
+  /** True when the relayer refused; false when it could not be reached (nothing was learned either way). */
+  refused: boolean;
+  /** Only set if a decryption ever succeeded, which would be a bug. */
+  value?: bigint | boolean;
+  message: string;
+  ms: number;
+}
+
+const REFUSAL = /not authori[sz]ed|not allowed|unauthori[sz]ed|forbidden|denied|403/i;
+
+/**
+ * Try to find the Quarry: a brand-new key signs a real user-decryption request for the hidden cell,
+ * exactly as the player's own key would. The ACL only lets the player read it, so the relayer refuses.
+ */
+export async function tryToFind(fhe: Fhe, contract: string, handle: string): Promise<FindAttempt> {
+  const stranger = Wallet.createRandom();
+  const t0 = Date.now();
+  try {
+    const value = await new Decryptor(fhe, contract, stranger, 1).decryptOne(handle, 1);
+    return { stranger: stranger.address, handle, refused: false, value, message: "decrypted", ms: Date.now() - t0 };
+  } catch (e) {
+    const message = String((e as { message?: string })?.message ?? e).slice(0, 300);
+    return { stranger: stranger.address, handle, refused: REFUSAL.test(message), message, ms: Date.now() - t0 };
+  }
 }

@@ -449,3 +449,235 @@ aside h2:first-child {
     animation: none;
   }
 }
+
+/* replay */
+.control .tick {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.replay-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.replay-bar button {
+  border: 2px solid var(--ink);
+  background: #fff;
+  padding: 4px 12px;
+  font-family: var(--narrow);
+  font-weight: 600;
+}
+.replay-bar input[type="range"] {
+  flex: 1;
+  accent-color: var(--course);
+}
+.round-rec.now {
+  border-left: 3px solid var(--course);
+  padding-left: 8px;
+}
+
+/* try to find */
+.find-steps {
+  padding-left: 20px;
+  line-height: 1.5;
+}
+.find-steps code,
+.prose code {
+  font-size: 13px;
+  background: #fff;
+  border: 1px solid #d6d6cf;
+  padding: 0 4px;
+}
+.find-msg {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
+  color: var(--muted);
+  border-left: 3px solid var(--bad);
+  padding: 6px 10px;
+  background: #fff;
+}
+
+/* tables */
+.chases,
+.hidden-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 24px;
+}
+.chases th,
+.chases td,
+.hidden-table th,
+.hidden-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid #d6d6cf;
+  vertical-align: top;
+}
+.chases thead th,
+.hidden-table thead th {
+  font-family: var(--narrow);
+  font-size: 14px;
+  border-bottom: 2px solid var(--ink);
+}
+.muted {
+  color: var(--muted);
+}
+.page h2,
+.landing h2 {
+  font-size: 22px;
+  margin: 36px 0 10px;
+  letter-spacing: -0.3px;
+}
+.prose p,
+.prose li {
+  line-height: 1.55;
+  max-width: 70ch;
+}
+
+/* landing */
+.landing {
+  max-width: 1180px;
+  margin: auto;
+  padding: 24px 32px 96px;
+}
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 520px);
+  gap: 48px;
+  align-items: center;
+  padding: 24px 0 16px;
+}
+.hero h1 {
+  font-size: 52px;
+  line-height: 1.02;
+  letter-spacing: -1.5px;
+  font-weight: 800;
+  margin-bottom: 18px;
+}
+.hero .lede {
+  font-size: 19px;
+  line-height: 1.5;
+  max-width: 34em;
+}
+.cta {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  margin: 24px 0 10px;
+  font-family: var(--narrow);
+  font-weight: 600;
+}
+a.primary {
+  display: inline-block;
+  text-decoration: none;
+}
+.hero-board {
+  margin: 0;
+}
+.hero-board figcaption {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.proof-strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  border-top: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  margin: 32px 0 8px;
+}
+.proof-strip div {
+  padding: 16px 12px;
+  border-right: 1px solid #d6d6cf;
+}
+.proof-strip div:last-of-type {
+  border-right: 0;
+}
+.proof-strip strong {
+  display: block;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: var(--course);
+}
+.proof-strip span {
+  font-family: var(--narrow);
+  font-size: 14px;
+  color: var(--muted);
+}
+.proof-strip p {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px 12px;
+  border-top: 1px solid #d6d6cf;
+}
+.steps3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28px;
+}
+.steps3 h3 {
+  font-size: 17px;
+  margin: 10px 0 4px;
+}
+.steps3 p {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.mini .board-svg {
+  width: 100%;
+  height: auto;
+}
+.find-section {
+  border: 2px solid var(--ink);
+  padding: 4px 24px 20px;
+  margin-top: 36px;
+  background: #fff;
+}
+.links li {
+  margin: 6px 0;
+}
+
+@media (max-width: 860px) {
+  .hero,
+  .steps3 {
+    grid-template-columns: 1fr;
+  }
+  .hero h1 {
+    font-size: 38px;
+  }
+  .proof-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .landing,
+  .page {
+    padding: 16px;
+  }
+  .top {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 10px 16px;
+  }
+}
+.end-actions button {
+  border: 2px solid var(--ink);
+  background: #fff;
+  padding: 6px 12px;
+  font-family: var(--narrow);
+  font-weight: 600;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+@media (max-width: 860px) {
+  .hidden-table,
+  .chases {
+    min-width: 560px;
+  }
+}
