@@ -117,7 +117,9 @@ export function planHoundTurn(map: GameMap, dist: number[][], hounds: readonly n
     let bestScore = Infinity;
     for (const o of options) {
       const pounce = possible.filter((p) => manhattan(p, o) <= map.catchRadius).length / Math.max(1, possible.length);
-      const s = HOUNDS[i].score(o, ctx) - pounce;
+      // two hounds on one cell waste a hound: only stack when it is a pounce
+      const stacked = cells.some((h, j) => j !== i && h === o) ? 1.5 : 0;
+      const s = HOUNDS[i].score(o, ctx) - pounce + stacked;
       if (s < bestScore - 1e-9) {
         bestScore = s;
         best = o;
