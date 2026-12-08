@@ -5,6 +5,7 @@ import { NO_SNIFF, Outcome, readHistory, readMatch, type MatchHistory, type Matc
 import { Board } from "../components/Board";
 import { FindQuarry } from "../components/FindQuarry";
 import { TxLink } from "../components/TxLink";
+import { ShareResult } from "../components/ShareResult";
 import { readOnlyQuarry } from "../lib/chain";
 import { NET } from "../lib/env";
 
@@ -195,6 +196,7 @@ export function Chase() {
             );
           })}
         </div>
+        {m.outcome !== Outcome.None && <ShareResult m={m} history={h} />}
         <div className="end-actions">
           <button onClick={share}>{copied ? "Link copied" : "Copy the replay link"}</button>
           <Link to="/play">Play a chase</Link>

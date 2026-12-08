@@ -4,6 +4,7 @@ import { isAddress, ZeroAddress } from "ethers";
 import { DIRS, Dir, HEATH, HOUNDS, label, quarryStep, towards } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory, type MatchState } from "@quarry/client";
 import { TxLink } from "../components/TxLink";
+import { ShareResult } from "../components/ShareResult";
 import { useAccount, type Account } from "../lib/account";
 import { Board, HOUND_LETTERS } from "../components/Board";
 import { useChase } from "../game/useChase";
@@ -428,6 +429,7 @@ function Game({ account }: { account: Account }) {
                   Play again
                 </button>{" "}
                 <Link to={`/chase/${m.id}`}>Replay this chase</Link>
+                {history && <ShareResult m={m} history={history} />}
               </div>
             )}
             <h2>The hounds</h2>
