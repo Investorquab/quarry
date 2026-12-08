@@ -7,7 +7,7 @@ encrypted. The contract checks it is legal without ever seeing it, and nobody (n
 the house, not someone reading the chain) learns where you are until the chase ends. Then your whole
 route is published with a decryption proof, and the contract re-checks every step.
 
-- **Play:** LIVE_URL. No wallet needed: you get a funded guest key. You can also use your own wallet.
+- **Play:** [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: you get a funded guest key. You can also use your own wallet.
 - **Contract (Sepolia):** [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)
 - **Source:** [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol)
 
