@@ -665,7 +665,7 @@ a.primary {
     padding: 10px 16px;
   }
 }
-.end-actions button {
+.end-actions button:not(.primary) {
   border: 2px solid var(--ink);
   background: #fff;
   padding: 6px 12px;
@@ -782,4 +782,53 @@ details.more summary {
   font-family: var(--narrow);
   font-weight: 600;
   font-size: 15px;
+}
+.share {
+  display: flex;
+  gap: 8px;
+  margin: 18px 0 6px;
+}
+.share input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 14px;
+  padding: 10px 12px;
+  border: 2px solid var(--ink);
+  background: #fff;
+}
+.challenge {
+  border: 2px solid var(--course);
+  background: #fff;
+  padding: 10px 14px;
+  margin: 0 0 18px;
+}
+.hunts li,
+.sniffs li {
+  margin: 6px 0;
+}
+button.hound-card.pick {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  background: #fff;
+  border: 2px solid #d6d6cf;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  font: inherit;
+}
+button.hound-card.pick.on {
+  border-color: var(--course);
+}
+.sniff-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-family: var(--narrow);
+  font-weight: 600;
+}
+.end-actions button:not(.primary) {
+  margin-left: 6px;
 }

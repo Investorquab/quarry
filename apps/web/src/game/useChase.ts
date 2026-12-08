@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ZeroAddress, formatEther, parseEther, type Contract } from "ethers";
+import { ZeroAddress, formatEther, type Contract } from "ethers";
 import { HEATH, manhattan, type Trail } from "@quarry/core";
 import {
   Decryptor,
@@ -19,13 +19,12 @@ import {
 } from "@quarry/client";
 import { getFhe, provider, readOnlyQuarry } from "../lib/chain";
 import type { Account } from "../lib/account";
-import { requestGas } from "../lib/api";
+import { ensureGas as ensureGasFor } from "../lib/gas";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
 
 /** The chase in progress, remembered per player so a wallet and the guest key never share one. */
 const matchKey = (address: string) => `quarry.match.v1.${address.toLowerCase()}`;
-const LOW_GAS = parseEther(NET.name === "localhost" ? "0.05" : "0.0005");
 const POLL_MS = NET.name === "localhost" ? 800 : 2500;
 /** If nobody settles a round for this long, the player's browser settles it (anyone may). */
 const SELF_SETTLE_AFTER_MS = 25_000;
@@ -182,59 +181,60 @@ export function useChase(account: Account) {
     };
   }, [view.matchId, refresh, patch, prefetchPack]);
 
-  const ensureGas = useCallback(async () => {
-    const addr = walletRef.current.address;
-    if ((await provider.getBalance(addr)) >= LOW_GAS) return;
-    setStatus({
-      kind: "busy",
-      text: `Getting free test gas for your ${walletRef.current.kind === "guest" ? "guest key" : "wallet"}…`,
-    });
-    const res = await requestGas(addr);
-    if (!res.ok) throw new Error(`The faucet said: ${res.reason}`);
-    for (let i = 0; i < 60 && (await provider.getBalance(addr)) < LOW_GAS; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-  }, [setStatus]);
+  const ensureGas = useCallback(
+    () =>
+      ensureGasFor(walletRef.current.address, () =>
+        setStatus({
+          kind: "busy",
+          text: `Getting free test gas for your ${walletRef.current.kind === "guest" ? "guest key" : "wallet"}…`,
+        }),
+      ),
+    [setStatus],
+  );
 
-  const start = useCallback(async () => {
-    try {
-      await ensureGas();
-      setStatus({ kind: "busy", text: "Loading the encryption keys…" });
-      await getFhe();
-      setStatus({ kind: "busy", text: "Drawing your den with on-chain randomness…" });
-      const c = contractRef.current;
-      const rc = await (await c.createMatch(ZeroAddress, await lowFees(provider))).wait();
-      const ev = (rc!.logs as { topics: string[]; data: string }[])
-        .map((l) => c.interface.parseLog(l))
-        .find((e) => e?.name === "MatchCreated");
-      const id: bigint = ev!.args.matchId;
-      localStorage.setItem(matchKey(walletRef.current.address), id.toString());
-      clearRef.current.clear();
-      setStatus({
-        kind: "busy",
-        text:
-          walletRef.current.kind === "wallet"
-            ? "Decrypting your den (only you can). Your wallet asks you to sign once: it costs nothing…"
-            : "Decrypting your den (only you can)…",
-      });
-      patch({
-        matchId: id,
-        route: [],
-        stepRounds: [],
-        at: undefined,
-        m: undefined,
-        history: undefined,
-        trail: undefined,
-      });
-      for (let i = 0; i < 40; i++) {
-        if (await refresh(id)) break;
-        await new Promise((r) => setTimeout(r, 1500));
+  /** Start a chase: against the house hounds, or against a friend who plays them (`hunter`). */
+  const start = useCallback(
+    async (hunter?: string) => {
+      try {
+        await ensureGas();
+        setStatus({ kind: "busy", text: "Loading the encryption keys…" });
+        await getFhe();
+        setStatus({ kind: "busy", text: "Drawing your den with on-chain randomness…" });
+        const c = contractRef.current;
+        const rc = await (await c.createMatch(hunter ?? ZeroAddress, await lowFees(provider))).wait();
+        const ev = (rc!.logs as { topics: string[]; data: string }[])
+          .map((l) => c.interface.parseLog(l))
+          .find((e) => e?.name === "MatchCreated");
+        const id: bigint = ev!.args.matchId;
+        localStorage.setItem(matchKey(walletRef.current.address), id.toString());
+        clearRef.current.clear();
+        setStatus({
+          kind: "busy",
+          text:
+            walletRef.current.kind === "wallet"
+              ? "Decrypting your den (only you can). Your wallet asks you to sign once: it costs nothing…"
+              : "Decrypting your den (only you can)…",
+        });
+        patch({
+          matchId: id,
+          route: [],
+          stepRounds: [],
+          at: undefined,
+          m: undefined,
+          history: undefined,
+          trail: undefined,
+        });
+        for (let i = 0; i < 40; i++) {
+          if (await refresh(id)) break;
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+        setStatus({ kind: "idle" });
+      } catch (e) {
+        setStatus({ kind: "error", text: friendly(e) });
       }
-      setStatus({ kind: "idle" });
-    } catch (e) {
-      setStatus({ kind: "error", text: friendly(e) });
-    }
-  }, [ensureGas, patch, refresh, setStatus]);
+    },
+    [ensureGas, patch, refresh, setStatus],
+  );
 
   const play = useCallback(
     async (dirs: number[]) => {

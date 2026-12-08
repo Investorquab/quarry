@@ -42,3 +42,11 @@ export function getFhe(): Promise<Fhe> {
   fhePromise.catch(() => (fhePromise = undefined));
   return fhePromise;
 }
+
+let housePromise: Promise<string> | undefined;
+/** The address of the house hounds (our server), read once from the contract. */
+export function houseAddress(): Promise<string> {
+  housePromise ??= readOnlyQuarry.house() as Promise<string>;
+  housePromise.catch(() => (housePromise = undefined));
+  return housePromise;
+}

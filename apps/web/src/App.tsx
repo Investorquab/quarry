@@ -6,6 +6,7 @@ import { Chase } from "./pages/Chase";
 import { Chases } from "./pages/Chases";
 import { Fair } from "./pages/Fair";
 import { Landing } from "./pages/Landing";
+import { Hunt } from "./pages/Hunt";
 import { exportGuestKey, getFhe, provider } from "./lib/chain";
 import { connectWallet, hasWallet, switchToGuest, useAccount } from "./lib/account";
 import { friendly } from "./lib/errors";
@@ -116,6 +117,7 @@ export function App() {
         </Link>
         <nav>
           <NavLink to="/play">Play</NavLink>
+          <NavLink to="/hunt">Challenge a friend</NavLink>
           <NavLink to="/chases">Chases</NavLink>
           <NavLink to="/fair">How it&apos;s fair</NavLink>
         </nav>
@@ -126,6 +128,8 @@ export function App() {
         <Route path="/play" element={<Play />} />
         <Route path="/chase/:id" element={<Chase />} />
         <Route path="/chases" element={<Chases />} />
+        <Route path="/hunt" element={<Hunt />} />
+        <Route path="/hunt/:id" element={<Hunt />} />
         <Route path="/fair" element={<Fair />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

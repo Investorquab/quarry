@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { isAddress, ZeroAddress } from "ethers";
 import { DIRS, Dir, HEATH, HOUNDS, label, quarryStep, towards } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory } from "@quarry/client";
 import { TxLink } from "../components/TxLink";
 import { useAccount, type Account } from "../lib/account";
 import { Board, HOUND_LETTERS } from "../components/Board";
 import { useChase } from "../game/useChase";
+import { houseAddress } from "../lib/chain";
 import { coach, type CoachLine } from "../game/coach";
 import { NET } from "../lib/env";
 
@@ -21,9 +23,35 @@ const KEYS: Record<string, Dir> = {
   " ": Dir.HOLD,
 };
 
-function Rules({ onStart, busy, account }: { onStart: () => void; busy: boolean; account: Account }) {
+function Rules({
+  onStart,
+  busy,
+  account,
+  hunter,
+  ownLink,
+}: {
+  onStart: () => void;
+  busy: boolean;
+  account: Account;
+  hunter?: string;
+  ownLink?: boolean;
+}) {
   return (
     <section className="intro">
+      {hunter && (
+        <p className="challenge">
+          <strong>You&apos;ve been challenged.</strong> Your friend{" "}
+          <code>
+            {hunter.slice(0, 6)}…{hunter.slice(-4)}
+          </code>{" "}
+          plays the hounds this time. They&apos;ll never see where you are either.
+        </p>
+      )}
+      {ownLink && (
+        <p className="challenge">
+          This is your own challenge link: send it to a friend. <Link to="/hunt">Back to your hunts</Link>
+        </p>
+      )}
       <h1>Hide from the hounds.</h1>
       <ol className="rules big">
         <li>You hide somewhere on the map. Three hounds hunt you.</li>
@@ -35,8 +63,13 @@ function Rules({ onStart, busy, account }: { onStart: () => void; busy: boolean;
         can&apos;t see you. When the chase ends, the contract proves you never cheated.
       </p>
       <button className="primary" onClick={onStart} disabled={busy}>
-        Start a chase
+        {hunter ? "Accept and start hiding" : "Start a chase"}
       </button>
+      {!hunter && (
+        <p>
+          Or <Link to="/hunt">challenge a friend</Link>: you play the hounds, they hide.
+        </p>
+      )}
       <p className="fine">
         {account.kind === "guest"
           ? `No wallet needed: a guest key is made in this browser and topped up with free test gas on ${NET.name}. You can use your own wallet from the top right instead.`
@@ -137,6 +170,15 @@ export function Play() {
 
 function Game({ account }: { account: Account }) {
   const { view, start, play, leave, dismiss } = useChase(account);
+  // a friend's challenge link: /play?hunter=0x… makes them the hounds
+  const [params] = useSearchParams();
+  const linkHunter = params.get("hunter") ?? undefined;
+  const hunter = linkHunter && isAddress(linkHunter) && linkHunter !== ZeroAddress ? linkHunter : undefined;
+  const ownLink = hunter?.toLowerCase() === account.address.toLowerCase();
+  const [house, setHouse] = useState<string>();
+  useEffect(() => {
+    houseAddress().then(setHouse, () => undefined);
+  }, []);
   const [dashing, setDashing] = useState(false);
   const [planned, setPlanned] = useState<number>();
   const { m, at, history, trail } = view;
@@ -188,7 +230,17 @@ function Game({ account }: { account: Account }) {
   const covers = history?.rounds.flatMap((r) => (r.cover !== undefined ? [r.cover] : [])) ?? [];
   const ended = m?.phase === Phase.Ended;
 
-  const line = m ? coach({ m, history, at, possible: trail?.possible.size, dashing, planned }) : undefined;
+  const line = m
+    ? coach({
+        m,
+        history,
+        at,
+        possible: trail?.possible.size,
+        dashing,
+        planned,
+        friend: house !== undefined && m.hounds.toLowerCase() !== house.toLowerCase(),
+      })
+    : undefined;
   const waited = useWaited(`${m?.id}-${m?.round}-${m?.phase}`, line?.tone === "wait");
 
   return (
@@ -199,7 +251,13 @@ function Game({ account }: { account: Account }) {
             <p className="lede">Loading your chase…</p>
           </section>
         ) : (
-          <Rules onStart={start} busy={busy} account={account} />
+          <Rules
+            onStart={() => void start(ownLink ? undefined : hunter)}
+            busy={busy}
+            account={account}
+            hunter={ownLink ? undefined : hunter}
+            ownLink={ownLink}
+          />
         )
       ) : (
         <>
@@ -305,7 +363,8 @@ function Game({ account }: { account: Account }) {
                   className="primary"
                   onClick={() => {
                     leave();
-                    void start();
+                    // a rematch keeps the same hounds: the house, or the same friend
+                    void start(m.hounds.toLowerCase() === house?.toLowerCase() ? undefined : m.hounds);
                   }}
                 >
                   Play again

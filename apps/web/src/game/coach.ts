@@ -18,6 +18,8 @@ export interface CoachInput {
   possible?: number;
   dashing: boolean;
   planned?: number;
+  /** A friend plays the hounds, not the house bots. */
+  friend?: boolean;
 }
 
 const names = HOUNDS.map((h) => h.name);
@@ -29,7 +31,7 @@ function lastSniff(h: MatchHistory | undefined) {
   return { round: r.round, hound: r.sniffer, cell: r.houndsAfter[r.sniffer] };
 }
 
-export function coach({ m, history, at, possible, dashing, planned }: CoachInput): CoachLine {
+export function coach({ m, history, at, possible, dashing, planned, friend }: CoachInput): CoachLine {
   const rounds = HEATH.rounds;
   if (m.phase === Phase.Ended) {
     switch (m.outcome) {
@@ -55,8 +57,10 @@ export function coach({ m, history, at, possible, dashing, planned }: CoachInput
   if (m.phase === Phase.HoundTurn) {
     return {
       tone: "wait",
-      title: "The hounds are moving…",
-      body: "Your move is locked in, encrypted. The hounds now move without seeing you, and one of them may sniff.",
+      title: friend ? "Your friend is moving the hounds…" : "The hounds are moving…",
+      body: friend
+        ? "Your move is locked in, encrypted. Your friend can't see you: they're guessing, and may make one hound sniff."
+        : "Your move is locked in, encrypted. The hounds now move without seeing you, and one of them may sniff.",
     };
   }
   if (m.phase === Phase.Settling) {
