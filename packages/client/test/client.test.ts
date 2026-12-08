@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { HEATH, Trail, quarryStep, sniffAnswer, type Dir } from "@quarry/core";
+import { NO_SNIFF, isNotReady, linkHounds, trailFrom, type MatchHistory, type RoundRecord } from "../src/index.js";
+
+const START = [...HEATH.houndStarts] as [number, number, number];
+
+function history(rounds: Omit<RoundRecord, "txs" | "houndsBefore">[]): MatchHistory {
+  return linkHounds({ id: 1n, rounds: rounds.map((r) => ({ ...r, txs: [] })) }, START);
+}
+
+describe("linkHounds", () => {
+  it("puts each round's blocking hounds where the previous round left them", () => {
+    const h = history([
+      {
+        round: 1,
+        dashed: false,
+        houndsAfter: [26, 28, 36],
+        sniffer: NO_SNIFF,
+        caught: false,
+      },
+      { round: 2, dashed: true },
+    ]);
+    expect(h.rounds[0].houndsBefore).toEqual(START);
+    expect(h.rounds[1].houndsBefore).toEqual([26, 28, 36]);
+  });
+});
+
+describe("trailFrom", () => {
+  it("starts from the four dens and grows by one step per move", () => {
+    const t = trailFrom(HEATH, history([{ round: 1, dashed: false }]), new Map());
+    const expected = new Trail(HEATH);
+    expected.quarryMoved(false, START);
+    expect([...t.possible].sort()).toEqual([...expected.possible].sort());
+  });
+
+  it("always contains the Quarry, replaying a played chase with sniffs and a cover break", () => {
+    let at = 8;
+    const dirs: Dir[] = [3, 1, 3, 3];
+    const rounds: Omit<RoundRecord, "txs" | "houndsBefore">[] = [];
+    const sniffs = new Map<number, boolean>();
+    let hounds = START;
+    const moves: [number, number, number][] = [
+      [26, 20, 37],
+      [25, 19, 38],
+      [24, 10, 39],
+      [32, 17, 47],
+    ];
+    dirs.forEach((d, i) => {
+      at = quarryStep(HEATH, at, d, hounds);
+      hounds = moves[i];
+      sniffs.set(i + 1, sniffAnswer(HEATH, at, hounds[0]));
+      rounds.push({
+        round: i + 1,
+        dashed: false,
+        houndsAfter: hounds,
+        sniffer: 0,
+        caught: false,
+        cover: i === 2 ? at : undefined,
+      });
+    });
+    const t = trailFrom(HEATH, history(rounds), sniffs);
+    expect(t.possible.has(at)).toBe(true);
+    expect(t.possible.size).toBeLessThan(10);
+  });
+
+  it("stops at a round that is not settled yet", () => {
+    const t = trailFrom(
+      HEATH,
+      history([
+        {
+          round: 1,
+          dashed: false,
+          houndsAfter: [26, 28, 36],
+          sniffer: NO_SNIFF,
+        },
+      ]),
+      new Map(),
+    );
+    const expected = new Trail(HEATH);
+    expected.quarryMoved(false, START);
+    expect(t.possible.size).toBe(expected.possible.size);
+  });
+});
+
+describe("isNotReady", () => {
+  it("retries only on not-ready answers", () => {
+    expect(isNotReady(new Error("Handle is not initialized"))).toBe(true);
+    expect(isNotReady(new Error("User address 0x1 is not authorized to user decrypt handle"))).toBe(true);
+    expect(isNotReady(new Error("insufficient funds"))).toBe(false);
+  });
+});

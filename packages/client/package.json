@@ -1,0 +1,47 @@
+{
+  "name": "@quarry/client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Talks to the Quarry contract: ABI, match reading, history, encryption helpers. Shared by the web app and the service.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./mock": {
+      "types": "./dist/mock.d.ts",
+      "import": "./dist/mock.js"
+    }
+  },
+  "scripts": {
+    "abi": "node scripts/abi.mjs",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "prettier --check src test scripts --ignore-path ../../.prettierignore"
+  },
+  "dependencies": {
+    "@quarry/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "ethers": "^6.13.0",
+    "@fhevm/mock-utils": "0.4.2"
+  },
+  "devDependencies": {
+    "ethers": "^6.13.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "@fhevm/mock-utils": "0.4.2",
+    "@zama-fhe/relayer-sdk": "0.4.1",
+    "prettier": "^3.4.0"
+  },
+  "peerDependenciesMeta": {
+    "@fhevm/mock-utils": {
+      "optional": true
+    }
+  }
+}

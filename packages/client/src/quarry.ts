@@ -1,0 +1,215 @@
+import { Contract, type ContractRunner, type EventLog, type Log } from "ethers";
+import { Trail, type GameMap } from "@quarry/core";
+import { QUARRY_ABI } from "./abi.js";
+
+export const NO_SNIFF = 255;
+
+export const Phase = {
+  None: 0,
+  QuarryTurn: 1,
+  HoundTurn: 2,
+  Settling: 3,
+  Ended: 4,
+} as const;
+export type Phase = (typeof Phase)[keyof typeof Phase];
+
+export const Outcome = {
+  None: 0,
+  Escaped: 1,
+  Caught: 2,
+  QuarryTimedOut: 3,
+  HoundsTimedOut: 4,
+} as const;
+export type Outcome = (typeof Outcome)[keyof typeof Outcome];
+
+export function quarryContract(address: string, runner: ContractRunner): Contract {
+  return new Contract(address, QUARRY_ABI, runner);
+}
+
+/** A match as the contract stores it, with numbers instead of bigints. Handles are bytes32 hex. */
+export interface MatchState {
+  id: bigint;
+  quarry: string;
+  hounds: string;
+  phase: Phase;
+  outcome: Outcome;
+  round: number;
+  dashesLeft: number;
+  houndCells: [number, number, number];
+  lastAction: number;
+  routeChecked: boolean;
+  routeLegal: boolean;
+  pos: string;
+  den: string;
+  caught: string;
+  coverPos: string;
+}
+
+export async function readMatch(c: Contract, id: bigint): Promise<MatchState> {
+  const m = await c.getMatch(id);
+  return {
+    id,
+    quarry: m.quarry,
+    hounds: m.hounds,
+    phase: Number(m.phase) as Phase,
+    outcome: Number(m.outcome) as Outcome,
+    round: Number(m.round),
+    dashesLeft: Number(m.dashesLeft),
+    houndCells: m.houndCells.map(Number) as [number, number, number],
+    lastAction: Number(m.lastAction),
+    routeChecked: m.routeChecked,
+    routeLegal: m.routeLegal,
+    pos: m.pos,
+    den: m.den,
+    caught: m.caught,
+    coverPos: m.coverPos,
+  };
+}
+
+/** Everything public about one round, gathered from events. */
+export interface RoundRecord {
+  round: number;
+  /** Set once the Quarry has moved this round. */
+  dashed?: boolean;
+  /** Where the hounds stood when the Quarry moved (they block its steps). */
+  houndsBefore?: [number, number, number];
+  /** Where the hounds went this round, and which one sniffed (or NO_SNIFF). */
+  houndsAfter?: [number, number, number];
+  sniffer?: number;
+  /** Encrypted sniff answer handle, readable only by the hound controller. */
+  sniffHandle?: string;
+  /** Set once the round is settled. */
+  caught?: boolean;
+  /** The Quarry's cell, published on cover rounds. */
+  cover?: number;
+  txs: { kind: "move" | "hounds" | "settle"; hash: string; block: number }[];
+}
+
+export interface MatchHistory {
+  id: bigint;
+  created?: { quarry: string; hounds: string; block: number; hash: string };
+  rounds: RoundRecord[];
+  ended?: { outcome: Outcome; round: number; block: number; hash: string };
+  route?: {
+    legal: boolean;
+    den: number;
+    cells: number[];
+    stepRounds: number[];
+    hash: string;
+  };
+}
+
+function isEventLog(l: Log | EventLog): l is EventLog {
+  return "args" in l;
+}
+
+/** Rebuild a match's public history from its events. */
+export async function readHistory(
+  c: Contract,
+  id: bigint,
+  start: [number, number, number],
+  fromBlock = 0,
+): Promise<MatchHistory> {
+  const f = c.filters;
+  const [created, moved, hounds, sniffed, settled, cover, ended, route] = await Promise.all([
+    c.queryFilter(f.MatchCreated(id), fromBlock),
+    c.queryFilter(f.QuarryMoved(id), fromBlock),
+    c.queryFilter(f.HoundsMoved(id), fromBlock),
+    c.queryFilter(f.Sniffed(id), fromBlock),
+    c.queryFilter(f.RoundSettled(id), fromBlock),
+    c.queryFilter(f.BrokeCover(id), fromBlock),
+    c.queryFilter(f.MatchEnded(id), fromBlock),
+    c.queryFilter(f.RouteChecked(id), fromBlock),
+  ]);
+  const h: MatchHistory = { id, rounds: [] };
+  const roundOf = (r: number): RoundRecord => {
+    while (h.rounds.length < r) h.rounds.push({ round: h.rounds.length + 1, txs: [] });
+    return h.rounds[r - 1];
+  };
+  for (const e of created.filter(isEventLog)) {
+    h.created = {
+      quarry: e.args.quarry,
+      hounds: e.args.hounds,
+      block: e.blockNumber,
+      hash: e.transactionHash,
+    };
+  }
+  for (const e of moved.filter(isEventLog)) {
+    const r = roundOf(Number(e.args.round));
+    r.dashed = e.args.dashed;
+    r.txs.push({ kind: "move", hash: e.transactionHash, block: e.blockNumber });
+  }
+  for (const e of hounds.filter(isEventLog)) {
+    const r = roundOf(Number(e.args.round));
+    r.houndsAfter = [...e.args.cells].map(Number) as [number, number, number];
+    r.sniffer = Number(e.args.sniffer);
+    r.txs.push({
+      kind: "hounds",
+      hash: e.transactionHash,
+      block: e.blockNumber,
+    });
+  }
+  for (const e of sniffed.filter(isEventLog)) roundOf(Number(e.args.round)).sniffHandle = e.args.answer;
+  for (const e of settled.filter(isEventLog)) {
+    const r = roundOf(Number(e.args.round));
+    r.caught = e.args.caught;
+    r.txs.push({
+      kind: "settle",
+      hash: e.transactionHash,
+      block: e.blockNumber,
+    });
+  }
+  for (const e of cover.filter(isEventLog)) roundOf(Number(e.args.round)).cover = Number(e.args.cell);
+  for (const e of ended.filter(isEventLog)) {
+    h.ended = {
+      outcome: Number(e.args.outcome) as Outcome,
+      round: Number(e.args.round),
+      block: e.blockNumber,
+      hash: e.transactionHash,
+    };
+  }
+  for (const e of route.filter(isEventLog)) {
+    h.route = {
+      legal: e.args.legal,
+      den: Number(e.args.den),
+      cells: [...e.args.cells].map(Number),
+      stepRounds: [...e.args.stepRounds].map(Number),
+      hash: e.transactionHash,
+    };
+  }
+  linkHounds(h, start);
+  return h;
+}
+
+/** The hounds that blocked the Quarry in round r stood where round r-1 left them (or at their starts). */
+export function linkHounds(h: MatchHistory, start: [number, number, number]): MatchHistory {
+  let at = start;
+  for (const r of h.rounds) {
+    if (r.dashed !== undefined) r.houndsBefore = at;
+    if (r.houndsAfter) at = r.houndsAfter;
+  }
+  return h;
+}
+
+/**
+ * What the hounds can know: every cell the Quarry could be on, given the public history and the sniff
+ * answers. `sniffs` maps round to the answer (the hound controller decrypts its own; the Quarry can
+ * work them out from its own position). Missing answers are skipped, which only widens the trail.
+ */
+export function trailFrom(map: GameMap, history: MatchHistory, sniffs: ReadonlyMap<number, boolean>): Trail {
+  const trail = new Trail(map);
+  for (const r of history.rounds) {
+    if (r.dashed === undefined || !r.houndsBefore) break;
+    trail.quarryMoved(r.dashed, r.houndsBefore);
+    if (!r.houndsAfter) break;
+    if (r.sniffer !== undefined && r.sniffer !== NO_SNIFF) {
+      const near = sniffs.get(r.round);
+      if (near !== undefined) trail.sniffed(r.houndsAfter[r.sniffer], near);
+    }
+    if (r.caught === undefined) break;
+    if (r.caught) break;
+    trail.notCaught(r.houndsAfter);
+    if (r.cover !== undefined) trail.brokeCover(r.cover);
+  }
+  return trail;
+}
