@@ -31,6 +31,7 @@ export function Leaders() {
       {b && (
         <>
           <h2>Best hiders</h2>
+          <p className="fine">Chases against the house hounds. Friend chases rank the hunter only.</p>
           {b.hiders.length === 0 ? (
             <p className="fine">
               Nobody yet. <Link to="/play">Be the first</Link>.
@@ -64,7 +65,9 @@ export function Leaders() {
             </div>
           )}
           <h2>Best hunters</h2>
-          <p className="fine">Players who hunted a friend. The house bots don&apos;t count.</p>
+          <p className="fine">
+            Players who hunted a friend. The house bots don&apos;t count, and nor does hunting yourself.
+          </p>
           {b.hunters.length === 0 ? (
             <p className="fine">
               Nobody yet. <Link to="/hunt">Challenge a friend</Link>.

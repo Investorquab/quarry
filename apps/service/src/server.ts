@@ -16,7 +16,8 @@ const MAX_BODY = 1024;
 
 function clientIp(req: IncomingMessage, trustProxy: boolean): string {
   const fwd = req.headers["x-forwarded-for"];
-  if (trustProxy && typeof fwd === "string" && fwd) return fwd.split(",")[0].trim();
+  // the last entry is the one our reverse proxy appended; earlier ones are whatever the client sent
+  if (trustProxy && typeof fwd === "string" && fwd) return fwd.split(",").at(-1)!.trim();
   return req.socket.remoteAddress ?? "unknown";
 }
 

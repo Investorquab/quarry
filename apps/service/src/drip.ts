@@ -62,6 +62,8 @@ export class Drip {
   constructor(
     readonly wallet: Wallet,
     readonly limiter: DripLimiter,
+    /** The drip pays from the house key: never go below this, so the hounds can always move. */
+    readonly reserve = 0n,
   ) {}
 
   request(address: string, ip: string): Promise<{ ok: boolean; hash?: string; reason?: string }> {
@@ -73,6 +75,8 @@ export class Drip {
       if ((await provider.getBalance(address)) >= this.limiter.amount / 2n) {
         return { ok: true, reason: "already has gas" };
       }
+      const own = await provider.getBalance(this.wallet.address);
+      if (own - this.limiter.amount < this.reserve) return { ok: false, reason: "today's gas is used up" };
       this.limiter.record(address, ip);
       const tx = await this.wallet.sendTransaction({
         to: address,

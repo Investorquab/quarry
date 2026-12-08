@@ -45,7 +45,11 @@ async function main() {
     settleGraceS: cfg.net.name === "localhost" ? 3 : undefined,
   });
   const stats = new StatsIndexer(contract, provider, cfg.net.fromBlock, cfg.net.name === "localhost" ? 0 : undefined);
-  const drip = new Drip(dripWallet, new DripLimiter(cfg.dripAmount, cfg.dripDailyCap, Date.now, cfg.dripPerIp));
+  const drip = new Drip(
+    dripWallet,
+    new DripLimiter(cfg.dripAmount, cfg.dripDailyCap, Date.now, cfg.dripPerIp),
+    cfg.dripReserve,
+  );
 
   const server = makeServer({
     drip,

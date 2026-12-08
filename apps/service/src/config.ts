@@ -12,6 +12,7 @@ export interface Config {
   dripKey: string;
   dripAmount: bigint;
   dripDailyCap: bigint;
+  dripReserve: bigint;
   dripPerIp: number;
   port: number;
   host: string;
@@ -33,7 +34,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     houseKey,
     dripKey: env.DRIP_PRIVATE_KEY || houseKey,
     dripAmount: parseEther(env.DRIP_AMOUNT_ETH || "0.0015"),
-    dripDailyCap: parseEther(env.DRIP_DAILY_CAP_ETH || "0.05"),
+    dripDailyCap: parseEther(env.DRIP_DAILY_CAP_ETH || "0.02"),
+    // kept back for the hounds' own transactions
+    dripReserve: parseEther(env.DRIP_RESERVE_ETH || (net.name === "localhost" ? "0" : "0.006")),
     dripPerIp: Number(env.DRIP_PER_IP || (net.name === "localhost" ? 1000 : 5)),
     port: Number(env.PORT || 8787),
     // behind a reverse proxy by default; set HOST=0.0.0.0 to expose it directly

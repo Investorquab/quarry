@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { parseEther } from "ethers";
 import { HEATH, distances, manhattan } from "@quarry/core";
 import { Outcome, Phase, linkHounds, type MatchHistory, type MatchState } from "@quarry/client";
-import { DripLimiter } from "../src/drip.js";
+import { Drip, DripLimiter } from "../src/drip.js";
 import { House, decideTurn, type HouseOptions } from "../src/house.js";
 import { StatsIndexer, leaders, median, type ChaseSummary } from "../src/stats.js";
-import type { Contract, Provider } from "ethers";
+import type { Contract, Provider, Wallet } from "ethers";
 
 const A = "0x1111111111111111111111111111111111111111";
 const B = "0x2222222222222222222222222222222222222222";
@@ -124,6 +124,51 @@ describe("leaders", () => {
       { address: B, hunts: 2, catches: 1, fastest: 4 },
       { address: A, hunts: 1, catches: 1, fastest: 6 },
     ]);
+  });
+
+  it("ranks hiders on house chases only, so an easy friend can't farm escapes", () => {
+    const { hiders } = leaders([c(A, B, 1, 8), c(A, B, 1, 8), c(B, H, 2, 3)], H);
+    expect(hiders).toEqual([{ address: B, played: 1, escapes: 0, best: 2, rounds: 2 }]);
+  });
+
+  it("ignores hunting yourself", () => {
+    const { hunters, hiders } = leaders([c(A, A, 2, 1), c(A, A, 1, 8)], H);
+    expect(hunters).toEqual([]);
+    expect(hiders).toEqual([]);
+  });
+});
+
+describe("Drip", () => {
+  const fake = (own: bigint, player = 0n) => {
+    const sent: string[] = [];
+    const provider = {
+      getBalance: async (a: string) => (a === H2 ? own : player),
+      getBlock: async () => ({ baseFeePerGas: 1n }),
+    };
+    const wallet = {
+      address: H2,
+      provider,
+      sendTransaction: async (tx: { to: string }) => {
+        sent.push(tx.to);
+        return { hash: "0xabc", wait: async () => ({}) };
+      },
+    } as unknown as Wallet;
+    return { wallet, sent };
+  };
+  const H2 = "0x8888888888888888888888888888888888888888";
+
+  it("never drips below the reserve kept for the hounds", async () => {
+    const { wallet, sent } = fake(parseEther("0.007"));
+    const d = new Drip(wallet, new DripLimiter(parseEther("0.0015"), parseEther("1")), parseEther("0.006"));
+    expect(await d.request(A, "ip")).toEqual({ ok: false, reason: "today's gas is used up" });
+    expect(sent).toEqual([]);
+  });
+
+  it("drips while there is enough above the reserve", async () => {
+    const { wallet, sent } = fake(parseEther("0.01"));
+    const d = new Drip(wallet, new DripLimiter(parseEther("0.0015"), parseEther("1")), parseEther("0.006"));
+    expect((await d.request(A, "ip")).ok).toBe(true);
+    expect(sent).toEqual([A]);
   });
 });
 

@@ -197,28 +197,35 @@ export function survived(c: ChaseSummary): number {
 }
 
 /**
- * Leaderboards from finished chases. Hiders rank by escapes, then their best survival, then total rounds;
- * hunters are friends who played the hounds (never the house), ranked by catches, then the fastest catch.
+ * Leaderboards from finished chases. Hiders rank on chases against the house hounds only, by escapes, then
+ * their best survival, then total rounds. Hunters are players who hunted someone else (never the house),
+ * ranked by catches, then the fastest catch.
  */
 export function leaders(chases: Iterable<ChaseSummary>, house: string, limit = 20) {
   const hiders = new Map<string, HiderRow>();
   const hunters = new Map<string, HunterRow>();
+  const houseAddr = house.toLowerCase();
   for (const c of chases) {
     if (c.outcome === 0) continue;
+    if (c.hounds !== houseAddr) {
+      // a friend's hunt: it ranks the hunter only. A hider could pick a friend (or a second address of
+      // their own) who never catches them, so only chases against the house hounds rank hiders.
+      if (c.hounds === c.quarry) continue;
+      const t = hunters.get(c.hounds) ?? { address: c.hounds, hunts: 0, catches: 0 };
+      t.hunts++;
+      if (c.outcome === OUTCOME_CAUGHT) {
+        t.catches++;
+        t.fastest = Math.min(t.fastest ?? Infinity, c.rounds);
+      }
+      hunters.set(c.hounds, t);
+      continue;
+    }
     const h = hiders.get(c.quarry) ?? { address: c.quarry, played: 0, escapes: 0, best: 0, rounds: 0 };
     h.played++;
     if (c.outcome === OUTCOME_ESCAPED) h.escapes++;
     h.best = Math.max(h.best, survived(c));
     h.rounds += survived(c);
     hiders.set(c.quarry, h);
-    if (c.hounds === house.toLowerCase()) continue;
-    const t = hunters.get(c.hounds) ?? { address: c.hounds, hunts: 0, catches: 0 };
-    t.hunts++;
-    if (c.outcome === OUTCOME_CAUGHT) {
-      t.catches++;
-      t.fastest = Math.min(t.fastest ?? Infinity, c.rounds);
-    }
-    hunters.set(c.hounds, t);
   }
   return {
     hiders: [...hiders.values()]
