@@ -18,6 +18,6 @@ export const REPO = "https://github.com/Investorquab/quarry";
 export const LINKS: { label: string; href: string; note?: string }[] = [
   ...(NET.explorer ? [{ label: "The contract on Etherscan", href: `${NET.explorer}/address/${NET.quarry}` }] : []),
   { label: "The contract source", href: `${REPO}/blob/main/contracts/contracts/Quarry.sol` },
-  { label: "The contract tests", href: `${REPO}/tree/main/contracts/test`, note: "61 tests, run with the FHE mock" },
+  { label: "The contract tests", href: `${REPO}/tree/main/contracts/test`, note: "71 tests, run with the FHE mock" },
   { label: "The repository", href: REPO },
 ];
