@@ -8,6 +8,40 @@ importers:
 
   .: {}
 
+  apps/service:
+    dependencies:
+      '@fhevm/mock-utils':
+        specifier: 0.4.2
+        version: 0.4.2(@zama-fhe/relayer-sdk@0.4.1)(ethers@6.17.0)(typescript@5.9.3)
+      '@quarry/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@quarry/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@zama-fhe/relayer-sdk':
+        specifier: 0.4.1
+        version: 0.4.1
+      ethers:
+        specifier: ^6.13.0
+        version: 6.17.0
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.43
+      prettier:
+        specifier: ^3.4.0
+        version: 3.10.2
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@20.19.43)(tsx@4.23.15)
+
   contracts:
     dependencies:
       '@fhevm/mock-utils':
@@ -123,11 +157,39 @@ importers:
         specifier: ^8.59.1
         version: 8.75.0(eslint@9.39.5)(typescript@5.9.3)
 
+  packages/client:
+    dependencies:
+      '@quarry/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@fhevm/mock-utils':
+        specifier: 0.4.2
+        version: 0.4.2(@zama-fhe/relayer-sdk@0.4.1)(ethers@6.17.0)(typescript@5.9.3)
+      '@zama-fhe/relayer-sdk':
+        specifier: 0.4.1
+        version: 0.4.1
+      ethers:
+        specifier: ^6.13.0
+        version: 6.17.0
+      prettier:
+        specifier: ^3.4.0
+        version: 3.10.2
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@20.19.43)(tsx@4.23.15)
+
   packages/core:
     devDependencies:
       esbuild:
         specifier: ^0.25.0
         version: 0.25.12
+      prettier:
+        specifier: ^3.4.0
+        version: 3.10.2
       tsx:
         specifier: ^4.19.0
         version: 4.23.15
@@ -4471,7 +4533,7 @@ snapshots:
   '@scure/bip32@1.7.0':
     dependencies:
       '@noble/curves': 1.9.1
-      '@noble/hashes': 1.8.0
+      '@noble/hashes': 1.8.2
       '@scure/base': 1.2.6
 
   '@scure/bip39@1.1.1':
@@ -4486,7 +4548,7 @@ snapshots:
 
   '@scure/bip39@1.6.0':
     dependencies:
-      '@noble/hashes': 1.8.0
+      '@noble/hashes': 1.8.2
       '@scure/base': 1.2.6
 
   '@sentry/core@5.30.0':
@@ -6423,7 +6485,7 @@ snapshots:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
       '@noble/curves': 1.9.1
-      '@noble/hashes': 1.8.0
+      '@noble/hashes': 1.8.2
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.9.3)

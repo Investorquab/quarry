@@ -18,12 +18,14 @@
     "build": "tsc -p tsconfig.json && node scripts/cjs.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "balance": "tsx scripts/balance.ts"
+    "balance": "tsx scripts/balance.ts",
+    "lint": "prettier --check src test scripts --ignore-path ../../.prettierignore"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "vitest": "^3.0.0",
+    "prettier": "^3.4.0"
   }
 }

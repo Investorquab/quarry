@@ -7,5 +7,7 @@ for (const [name, policy] of [
   ["evasive quarry", evasiveQuarry],
 ] as const) {
   const b = balance(HEATH, policy, games);
-  console.log(`${name}: caught ${(b.caughtRate * 100).toFixed(1)}% of ${games}; by round ${b.byRound.slice(1).join(" ")}`);
+  console.log(
+    `${name}: caught ${(b.caughtRate * 100).toFixed(1)}% of ${games}; by round ${b.byRound.slice(1).join(" ")}`,
+  );
 }

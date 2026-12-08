@@ -32,8 +32,7 @@ describe("map", () => {
 
   it("is fully connected: every open cell reaches every other", () => {
     for (let a = 0; a < 64; a++)
-      for (let b = 0; b < 64; b++)
-        if (!isWall(map, a) && !isWall(map, b)) expect(dist[a][b]).toBeLessThan(Infinity);
+      for (let b = 0; b < 64; b++) if (!isWall(map, a) && !isWall(map, b)) expect(dist[a][b]).toBeLessThan(Infinity);
   });
 
   it("labels cells like a map grid", () => {
@@ -137,7 +136,17 @@ describe("route check (mirror of publishRoute)", () => {
 
   it("rejects a jump, a wall and a hound cell", () => {
     expect(checkRoute(map, 8, [{ round: 1, cell: 24 }], hounds).ok).toBe(false);
-    expect(checkRoute(map, 9 - 1, [{ round: 1, cell: 9 }, { round: 2, cell: 10 }], hounds).ok).toBe(false);
+    expect(
+      checkRoute(
+        map,
+        9 - 1,
+        [
+          { round: 1, cell: 9 },
+          { round: 2, cell: 10 },
+        ],
+        hounds,
+      ).ok,
+    ).toBe(false);
     const nearHound = new Map([[1, [16, 40, 41]]]);
     expect(checkRoute(map, 8, [{ round: 1, cell: 16 }], nearHound).ok).toBe(false);
   });

@@ -8,5 +8,7 @@ for (const houndSteps of [1, 2])
         const m: GameMap = { ...HEATH, houndSteps, catchRadius, sniffRadius, rounds };
         const r = balance(m, randomQuarry, games).caughtRate;
         const e = balance(m, evasiveQuarry, games).caughtRate;
-        console.log(`steps=${houndSteps} catch=${catchRadius} sniff=${sniffRadius} rounds=${rounds}  random ${(r * 100).toFixed(0)}%  evasive ${(e * 100).toFixed(0)}%`);
+        console.log(
+          `steps=${houndSteps} catch=${catchRadius} sniff=${sniffRadius} rounds=${rounds}  random ${(r * 100).toFixed(0)}%  evasive ${(e * 100).toFixed(0)}%`,
+        );
       }

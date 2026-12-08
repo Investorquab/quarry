@@ -41,7 +41,7 @@ export class Trail {
 
   sniffed(hound: number, near: boolean): void {
     for (const c of [...this.possible]) {
-      if ((manhattan(c, hound) <= this.map.sniffRadius) !== near) this.possible.delete(c);
+      if (manhattan(c, hound) <= this.map.sniffRadius !== near) this.possible.delete(c);
     }
   }
 
