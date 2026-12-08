@@ -31,6 +31,31 @@ import { settleOutlook } from "./ahead";
 const matchKey = (address: string) => `quarry.match.v2.${NET.quarry.toLowerCase()}.${address.toLowerCase()}`;
 /** Reads in a row that find no chase of ours under the saved number before it is forgotten. */
 const MISSING_LIMIT = 20;
+/** Sealed moves kept ready, and the longest one sealing request may take before it is asked again. */
+const PACKS_AHEAD = 2;
+const SEAL_TIMEOUT_MS = 40_000;
+
+/** A relayer request that never answers must not leave the player waiting forever. */
+async function withLimit<T>(p: Promise<T>, what: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        t = setTimeout(() => reject(new Error(`Zama's relayer took too long to ${what}. Try again.`)), SEAL_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function sealPack(address: string): Promise<DirPack> {
+  return withLimit(
+    getFhe().then((fhe) => encryptPack(fhe, NET.quarry, address)),
+    "seal the move",
+  );
+}
 /** Each poll is one cheap read unless the chase changed, so it can run often. */
 const POLL_MS = NET.name === "localhost" ? 500 : 1000;
 /** If nobody settles a round for this long, the player's browser settles it (anyone may). */
@@ -92,17 +117,38 @@ export function useChase(account: Account) {
   /** The round's public result with its proof, fetched as soon as the round waits for it. */
   const resultRef = useRef<{ key: string; p: Promise<RoundResult> }>();
   const settledRef = useRef<string>();
-  /** Directions encrypted ahead of time, so a move goes out as soon as the player picks it. */
-  const packRef = useRef<Promise<DirPack | undefined>>();
-
+  /**
+   * Moves sealed ahead of time (each pack holds every direction), so a move goes out as soon as the
+   * player picks it. Zama's relayer takes about 13 s per pack and answers one request at a time, so
+   * two are kept ready, sealed one after the other, and a request that stalls is dropped and retried.
+   */
+  const packsRef = useRef<Promise<DirPack | undefined>[]>([]);
   const prefetchPack = useCallback(() => {
-    packRef.current ??= getFhe()
-      .then((fhe) => encryptPack(fhe, NET.quarry, walletRef.current.address))
-      .catch(() => {
-        packRef.current = undefined; // try again later, or encrypt on demand
-        return undefined;
-      });
+    const packs = packsRef.current;
+    while (packs.length < PACKS_AHEAD) {
+      const after = packs.at(-1) ?? Promise.resolve(undefined);
+      const p: Promise<DirPack | undefined> = after
+        .catch(() => undefined)
+        .then(() => sealPack(walletRef.current.address))
+        .catch(() => {
+          const i = packsRef.current.indexOf(p);
+          if (i >= 0) packsRef.current.splice(i, 1); // stalled or failed: the next prefetch asks again
+          return undefined;
+        });
+      packs.push(p);
+    }
   }, []);
+  /** The oldest ready pack, or a freshly sealed one. */
+  const takePack = useCallback(async (): Promise<DirPack> => {
+    prefetchPack();
+    for (let tries = 0; tries < 3; tries++) {
+      const p = packsRef.current.shift();
+      prefetchPack();
+      const pack = await p;
+      if (pack) return pack;
+    }
+    return sealPack(walletRef.current.address);
+  }, [prefetchPack]);
   const [view, setView] = useState<ChaseView>(() => {
     dropOldKeys();
     const saved = localStorage.getItem(matchKey(account.address));
@@ -153,7 +199,9 @@ export function useChase(account: Account) {
     const key = `${m.id}:${m.round}`;
     if (resultRef.current?.key !== key) {
       const cover = HEATH.coverRounds.includes(m.round);
-      const p = getFhe().then((fhe) => publicDecrypt(fhe, cover ? [m.caught, m.coverPos] : [m.caught]));
+      const p = getFhe().then((fhe) =>
+        withLimit(publicDecrypt(fhe, cover ? [m.caught, m.coverPos] : [m.caught]), "read the round's result"),
+      );
       p.catch(() => {
         if (resultRef.current?.p === p) resultRef.current = undefined; // fetch again next time
       });
@@ -341,13 +389,7 @@ export function useChase(account: Account) {
       try {
         await ensureGas();
         setStatus({ kind: "busy", text: dirs.length > 1 ? "Sealing your dash…" : "Sealing your move…" });
-        prefetchPack();
-        const pack = await packRef.current;
-        packRef.current = undefined;
-        const enc = pickFromPack(
-          pack ?? (await encryptPack(await getFhe(), NET.quarry, walletRef.current.address)),
-          dirs,
-        );
+        const enc = pickFromPack(await takePack(), dirs);
         setStatus({ kind: "busy", text: "Sending it to the contract, which checks it without seeing it…" });
         const c = contractRef.current;
         const m = view.m;
@@ -389,7 +431,7 @@ export function useChase(account: Account) {
         setStatus({ kind: "error", text: friendly(e) });
       }
     },
-    [ensureGas, patch, prefetchPack, refresh, roundResult, setStatus, view.matchId, view.m],
+    [ensureGas, patch, takePack, refresh, roundResult, setStatus, view.matchId, view.m],
   );
 
   const leave = forget;
