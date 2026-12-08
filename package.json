@@ -1,0 +1,15 @@
+{
+  "name": "quarry",
+  "private": true,
+  "description": "A hide-and-seek chase on a hidden map, built on the Zama Protocol (FHEVM) and deployed to Sepolia.",
+  "license": "MIT",
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint",
+    "test": "pnpm -r --if-present test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "engines": { "node": ">=20" },
+  "packageManager": "pnpm@10.28.0"
+}

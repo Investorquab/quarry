@@ -1,0 +1,26 @@
+node_modules/
+dist/
+private/
+.env
+.env.*
+!.env.example
+data/
+*.sqlite
+*.sqlite-*
+*.pem
+*.key
+keys.json
+.claude/settings.local.json
+CLAUDE.local.md
+# contracts
+contracts/artifacts/
+contracts/cache/
+contracts/types/
+contracts/coverage/
+contracts/coverage.json
+contracts/fhevmTemp/
+contracts/deployments/localhost/
+contracts/deployments/hardhat/
+# web
+apps/web/dist/
+*.tsbuildinfo

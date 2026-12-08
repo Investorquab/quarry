@@ -1,0 +1,10 @@
+packages:
+  - contracts
+  - packages/*
+  - apps/*
+onlyBuiltDependencies:
+  - esbuild
+  - keccak
+  - secp256k1
+  - bufferutil
+  - utf-8-validate
