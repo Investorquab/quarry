@@ -23,6 +23,7 @@ export interface Stats {
 const OUTCOME_ESCAPED = 1;
 const OUTCOME_CAUGHT = 2;
 const CHUNK = 9_000;
+const HEAD_LAG = 2;
 
 function isEventLog(l: Log | EventLog): l is EventLog {
   return "args" in l;
@@ -74,7 +75,8 @@ export class StatsIndexer {
 
   /** Read new events since the last call, in chunks public RPCs accept. */
   async update(): Promise<Stats> {
-    const head = await this.provider.getBlockNumber();
+    // Stay a few blocks behind the head: load-balanced RPCs can answer from a node that lags.
+    const head = (await this.provider.getBlockNumber()) - HEAD_LAG;
     while (this.next <= head) {
       const to = Math.min(head, this.next + CHUNK);
       const logs = (await this.contract.queryFilter("*", this.next, to)).filter(isEventLog);

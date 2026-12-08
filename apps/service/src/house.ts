@@ -15,6 +15,9 @@ import {
   type MatchState,
 } from "@quarry/client";
 
+/** Seconds to wait past a turn deadline before claiming it, so lagging RPC nodes agree it passed. */
+const TIMEOUT_GRACE_S = 30;
+
 export interface HouseTurn {
   cells: [number, number, number];
   sniffer: number;
@@ -179,7 +182,8 @@ export class House {
 
   async maybeTimeout(m: MatchState) {
     const block = await this.o.provider.getBlock("latest");
-    if (!block || block.timestamp <= m.lastAction + this.o.turnTimeout) return;
+    // Wait past the deadline: a lagging RPC node would still see the match as live and reject the claim.
+    if (!block || block.timestamp <= m.lastAction + this.o.turnTimeout + TIMEOUT_GRACE_S) return;
     const fees = await lowFees(this.o.provider);
     await this.send(`match ${m.id}: timed out`, this.o.contract.claimTimeout(m.id, fees));
   }
