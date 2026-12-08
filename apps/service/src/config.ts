@@ -14,6 +14,7 @@ export interface Config {
   dripDailyCap: bigint;
   dripPerIp: number;
   port: number;
+  host: string;
   corsOrigin: string;
   trustProxy: boolean;
   pollMs: number;
@@ -35,6 +36,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dripDailyCap: parseEther(env.DRIP_DAILY_CAP_ETH || "0.05"),
     dripPerIp: Number(env.DRIP_PER_IP || (net.name === "localhost" ? 1000 : 5)),
     port: Number(env.PORT || 8787),
+    // behind a reverse proxy by default; set HOST=0.0.0.0 to expose it directly
+    host: env.HOST || "127.0.0.1",
     corsOrigin: env.CORS_ORIGIN || "*",
     trustProxy: env.TRUST_PROXY === "1",
     pollMs: Number(env.POLL_MS || (net.name === "localhost" ? 1000 : 4000)),

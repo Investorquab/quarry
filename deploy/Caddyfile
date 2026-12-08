@@ -1,0 +1,26 @@
+# Caddy site for Quarry: the static web app, with /api proxied to the service on localhost.
+# Replace quarry.example.com with the real host name (a domain, or <ip-with-dashes>.sslip.io).
+quarry.example.com {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle {
+		root * /var/www/quarry
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Lets the Zama SDK use threads in the browser (faster encryption). Every asset is same-origin.
+	header {
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Embedder-Policy require-corp
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+}

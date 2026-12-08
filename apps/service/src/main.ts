@@ -60,7 +60,9 @@ async function main() {
       statsBlock: stats.stats.block,
     }),
   });
-  server.listen(cfg.port, () => console.log(`[service] ${cfg.net.name} ${cfg.quarry} on :${cfg.port}`));
+  server.listen(cfg.port, cfg.host, () =>
+    console.log(`[service] ${cfg.net.name} ${cfg.quarry} on ${cfg.host}:${cfg.port}`),
+  );
 
   void loop("house", cfg.pollMs, () => houseBot.tick());
   void loop("stats", Math.max(cfg.pollMs, 10_000), () => stats.update());

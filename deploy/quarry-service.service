@@ -1,0 +1,26 @@
+# systemd unit for the Quarry service (house hounds, gas drip, stats API).
+# Install: sudo cp deploy/quarry-service.service /etc/systemd/system/ && sudo systemctl daemon-reload
+[Unit]
+Description=Quarry service: house hounds, gas drip, stats
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=quarry
+Group=quarry
+WorkingDirectory=/opt/quarry/apps/service
+EnvironmentFile=/etc/quarry/service.env
+ExecStart=/usr/bin/env node dist/main.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
