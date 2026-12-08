@@ -86,6 +86,15 @@ async function main() {
   );
 
   void loop("house", cfg.pollMs, () => houseBot.tick());
+  // safety net: if the house loop hasn't finished a pass in three minutes, something is wedged;
+  // exit so the service manager starts a fresh process (chases resume from the chain)
+  setInterval(() => {
+    const age = Date.now() - houseBot.lastTick;
+    if (age > 180_000) {
+      console.error(`[house] loop stalled for ${Math.round(age / 1000)} s; restarting`);
+      process.exit(1);
+    }
+  }, 30_000).unref();
   void loop("stats", Math.max(cfg.pollMs, 10_000), () => stats.update());
 }
 
