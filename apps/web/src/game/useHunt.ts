@@ -12,7 +12,7 @@ import {
   type MatchState,
 } from "@quarry/client";
 import type { Account } from "../lib/account";
-import { getFhe, provider, readOnlyQuarry } from "../lib/chain";
+import { confirm, getFhe, provider, readOnlyQuarry } from "../lib/chain";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
 import { ensureGas } from "../lib/gas";
@@ -102,7 +102,7 @@ export function useHunt(account: Account, id: bigint) {
         setStatus({ kind: "busy", text: "Sending the hounds…" });
         const who = sniffer >= 0 && sniffer < 3 ? sniffer : NO_SNIFF;
         const tx = await contract.current.houndTurn(id, cells, who, await lowFees(provider));
-        await tx.wait();
+        await confirm(tx);
         setStatus({ kind: "idle" });
         await refresh();
       } catch (e) {

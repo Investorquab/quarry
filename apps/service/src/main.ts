@@ -23,6 +23,8 @@ async function main() {
   const cfg = loadConfig();
   // no response cache: the house sends transactions back to back and must see fresh nonces and state
   const provider = new JsonRpcProvider(cfg.rpcUrl, cfg.net.chainId, { cacheTimeout: -1, staticNetwork: true });
+  // receipts and new blocks every second: the player waits on each of the house's transactions
+  provider.pollingInterval = cfg.net.name === "localhost" ? 250 : 1000;
   const house = new Wallet(cfg.houseKey, provider);
   const dripWallet = cfg.dripKey === cfg.houseKey ? house : new Wallet(cfg.dripKey, provider);
   const contract = quarryContract(cfg.quarry, house);

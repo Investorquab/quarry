@@ -6,6 +6,19 @@ const KEY = "quarry.guest.v1";
 
 // no response cache: a match sends transactions back to back and must always see fresh state
 export const provider = new JsonRpcProvider(NET.rpcUrl, NET.chainId, { cacheTimeout: -1, staticNetwork: true });
+// check for new blocks and receipts every second, not the default four
+provider.pollingInterval = NET.name === "localhost" ? 250 : 1000;
+
+/**
+ * Wait for a transaction through our own provider, whoever sent it: a browser wallet's provider
+ * polls slowly, and every second counts when the next turn waits on this one.
+ */
+export async function confirm(tx: { hash: string }) {
+  const rc = await provider.waitForTransaction(tx.hash, 1, 5 * 60_000);
+  if (!rc) throw new Error("The transaction was not confirmed in time.");
+  if (rc.status === 0) throw new Error("The transaction was reverted.");
+  return rc;
+}
 
 /**
  * The guest key: made on first visit and kept in this browser, so a player starts without a wallet.

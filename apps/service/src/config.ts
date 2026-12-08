@@ -43,6 +43,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: env.HOST || "127.0.0.1",
     corsOrigin: env.CORS_ORIGIN || "*",
     trustProxy: env.TRUST_PROXY === "1",
-    pollMs: Number(env.POLL_MS || (net.name === "localhost" ? 1000 : 1500)),
+    pollMs: Number(env.POLL_MS || (net.name === "localhost" ? 500 : 1000)),
   };
 }

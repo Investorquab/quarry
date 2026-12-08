@@ -1,4 +1,4 @@
-import { Contract, type ContractRunner, type EventLog, type Log } from "ethers";
+import { Contract, toBeHex, zeroPadValue, type ContractRunner, type Provider } from "ethers";
 import { Trail, type GameMap } from "@quarry/core";
 import { QUARRY_ABI } from "./abi.js";
 
@@ -100,10 +100,6 @@ export interface MatchHistory {
   };
 }
 
-function isEventLog(l: Log | EventLog): l is EventLog {
-  return "args" in l;
-}
-
 /** Rebuild a match's public history from its events. */
 export async function readHistory(
   c: Contract,
@@ -111,23 +107,34 @@ export async function readHistory(
   start: [number, number, number],
   fromBlock = 0,
 ): Promise<MatchHistory> {
-  const f = c.filters;
-  const [created, moved, hounds, sniffed, settled, cover, ended, route] = await Promise.all([
-    c.queryFilter(f.MatchCreated(id), fromBlock),
-    c.queryFilter(f.QuarryMoved(id), fromBlock),
-    c.queryFilter(f.HoundsMoved(id), fromBlock),
-    c.queryFilter(f.Sniffed(id), fromBlock),
-    c.queryFilter(f.RoundSettled(id), fromBlock),
-    c.queryFilter(f.BrokeCover(id), fromBlock),
-    c.queryFilter(f.MatchEnded(id), fromBlock),
-    c.queryFilter(f.RouteChecked(id), fromBlock),
-  ]);
+  // one query for every event of this chase: each event has the chase number as its first indexed topic
+  const provider = (c.runner as { provider?: Provider } | null)?.provider ?? (c.runner as unknown as Provider);
+  const logs = await provider.getLogs({
+    address: await c.getAddress(),
+    topics: [null, zeroPadValue(toBeHex(id), 32)],
+    fromBlock,
+  });
+  const parsed = logs.flatMap((l) => {
+    const e = c.interface.parseLog(l);
+    return e ? [{ name: e.name, args: e.args, blockNumber: l.blockNumber, transactionHash: l.transactionHash }] : [];
+  });
+  const of = (name: string) => parsed.filter((e) => e.name === name);
+  const [created, moved, hounds, sniffed, settled, cover, ended, route] = [
+    "MatchCreated",
+    "QuarryMoved",
+    "HoundsMoved",
+    "Sniffed",
+    "RoundSettled",
+    "BrokeCover",
+    "MatchEnded",
+    "RouteChecked",
+  ].map(of);
   const h: MatchHistory = { id, rounds: [] };
   const roundOf = (r: number): RoundRecord => {
     while (h.rounds.length < r) h.rounds.push({ round: h.rounds.length + 1, txs: [] });
     return h.rounds[r - 1];
   };
-  for (const e of created.filter(isEventLog)) {
+  for (const e of created) {
     h.created = {
       quarry: e.args.quarry,
       hounds: e.args.hounds,
@@ -135,12 +142,12 @@ export async function readHistory(
       hash: e.transactionHash,
     };
   }
-  for (const e of moved.filter(isEventLog)) {
+  for (const e of moved) {
     const r = roundOf(Number(e.args.round));
     r.dashed = e.args.dashed;
     r.txs.push({ kind: "move", hash: e.transactionHash, block: e.blockNumber });
   }
-  for (const e of hounds.filter(isEventLog)) {
+  for (const e of hounds) {
     const r = roundOf(Number(e.args.round));
     r.houndsAfter = [...e.args.cells].map(Number) as [number, number, number];
     r.sniffer = Number(e.args.sniffer);
@@ -150,8 +157,8 @@ export async function readHistory(
       block: e.blockNumber,
     });
   }
-  for (const e of sniffed.filter(isEventLog)) roundOf(Number(e.args.round)).sniffHandle = e.args.answer;
-  for (const e of settled.filter(isEventLog)) {
+  for (const e of sniffed) roundOf(Number(e.args.round)).sniffHandle = e.args.answer;
+  for (const e of settled) {
     const r = roundOf(Number(e.args.round));
     r.caught = e.args.caught;
     r.txs.push({
@@ -160,8 +167,8 @@ export async function readHistory(
       block: e.blockNumber,
     });
   }
-  for (const e of cover.filter(isEventLog)) roundOf(Number(e.args.round)).cover = Number(e.args.cell);
-  for (const e of ended.filter(isEventLog)) {
+  for (const e of cover) roundOf(Number(e.args.round)).cover = Number(e.args.cell);
+  for (const e of ended) {
     h.ended = {
       outcome: Number(e.args.outcome) as Outcome,
       round: Number(e.args.round),
@@ -169,7 +176,7 @@ export async function readHistory(
       hash: e.transactionHash,
     };
   }
-  for (const e of route.filter(isEventLog)) {
+  for (const e of route) {
     h.route = {
       legal: e.args.legal,
       den: Number(e.args.den),

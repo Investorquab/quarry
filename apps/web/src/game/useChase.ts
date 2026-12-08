@@ -17,30 +17,49 @@ import {
   type MatchHistory,
   type MatchState,
 } from "@quarry/client";
-import { getFhe, provider, readOnlyQuarry } from "../lib/chain";
+import { confirm, getFhe, provider, readOnlyQuarry } from "../lib/chain";
 import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
 import { settleOutlook } from "./ahead";
 
-/** The chase in progress, remembered per player so a wallet and the guest key never share one. */
-const matchKey = (address: string) => `quarry.match.v1.${address.toLowerCase()}`;
-const POLL_MS = NET.name === "localhost" ? 800 : 2500;
+/**
+ * The chase in progress, remembered per contract and per player: a redeployed contract starts its own
+ * numbering, and a wallet and the guest key never share a chase.
+ */
+const matchKey = (address: string) => `quarry.match.v2.${NET.quarry.toLowerCase()}.${address.toLowerCase()}`;
+/** Reads in a row that find no chase of ours under the saved number before it is forgotten. */
+const MISSING_LIMIT = 20;
+/** Each poll is one cheap read unless the chase changed, so it can run often. */
+const POLL_MS = NET.name === "localhost" ? 500 : 1000;
 /** If nobody settles a round for this long, the player's browser settles it (anyone may). */
 const SELF_SETTLE_AFTER_MS = 25_000;
 
 type RoundResult = Awaited<ReturnType<typeof publicDecrypt>>;
 
+/** Whether the events read so far include everything the match state says has happened. */
+function historyCaughtUp(m: MatchState, h: MatchHistory): boolean {
+  const r = h.rounds[m.round - 1];
+  switch (m.phase) {
+    case Phase.QuarryTurn:
+      return m.round === 1 || h.rounds[m.round - 2]?.caught !== undefined;
+    case Phase.HoundTurn:
+      return r?.dashed !== undefined;
+    case Phase.Settling:
+      return r?.houndsAfter !== undefined;
+    case Phase.Ended:
+      return h.ended !== undefined && (!m.routeChecked || h.route !== undefined);
+    default:
+      return true;
+  }
+}
+
 const START = [...HEATH.houndStarts] as [number, number, number];
 
-/** Chases started before matches were remembered per player belong to the guest key. */
-function migrateGuestMatch(account: Account): string | null {
-  const old = localStorage.getItem("quarry.match.v1");
-  if (old === null || account.kind !== "guest") return null;
-  localStorage.removeItem("quarry.match.v1");
-  localStorage.setItem(matchKey(account.address), old);
-  return old;
+/** Saved chases from before the key named the contract point at an old contract: drop them. */
+function dropOldKeys() {
+  for (const k of Object.keys(localStorage)) if (k.startsWith("quarry.match.v1")) localStorage.removeItem(k);
 }
 
 export type Status = { kind: "idle" } | { kind: "busy"; text: string } | { kind: "error"; text: string };
@@ -85,7 +104,8 @@ export function useChase(account: Account) {
       });
   }, []);
   const [view, setView] = useState<ChaseView>(() => {
-    const saved = localStorage.getItem(matchKey(account.address)) ?? migrateGuestMatch(account);
+    dropOldKeys();
+    const saved = localStorage.getItem(matchKey(account.address));
     return {
       address: walletRef.current.address,
       balance: "…",
@@ -96,6 +116,28 @@ export function useChase(account: Account) {
     };
   });
   const patch = useCallback((p: Partial<ChaseView>) => setView((v) => ({ ...v, ...p })), []);
+  const missingRef = useRef(0);
+  /** The chase state the history was last read for, and where each chase's events start. */
+  const fullKeyRef = useRef<string>();
+  const fromBlockRef = useRef(new Map<bigint, number>());
+  /** Forget the saved chase and go back to the start screen. */
+  const forget = useCallback(() => {
+    localStorage.removeItem(matchKey(walletRef.current.address));
+    clearRef.current.clear();
+    missingRef.current = 0;
+    fullKeyRef.current = undefined;
+    patch({
+      matchId: undefined,
+      m: undefined,
+      history: undefined,
+      route: [],
+      stepRounds: [],
+      at: undefined,
+      trail: undefined,
+      movedRound: undefined,
+      status: { kind: "idle" },
+    });
+  }, [patch]);
   const atRef = useRef<number>();
   const currentAt = useCallback(() => atRef.current, []);
   const setStatus = useCallback((status: Status) => patch({ status }), [patch]);
@@ -123,9 +165,22 @@ export function useChase(account: Account) {
     async (id: bigint) => {
       const c = readOnlyQuarry;
       const m = await readMatch(c, id);
-      if (m.quarry.toLowerCase() !== walletRef.current.address.toLowerCase()) return;
+      if (m.quarry.toLowerCase() !== walletRef.current.address.toLowerCase()) {
+        // someone else's chase, or none at all: a lagging node may not show a brand-new chase yet,
+        // so only give up on an empty one after several reads
+        missingRef.current = m.quarry === ZeroAddress ? missingRef.current + 1 : MISSING_LIMIT;
+        if (missingRef.current >= MISSING_LIMIT) forget();
+        return;
+      }
+      missingRef.current = 0;
+      // the cheap read above runs every poll; the history and decryption only when the chase changed
+      const key = `${id}:${m.round}:${m.phase}:${m.outcome}:${m.routeChecked}:${m.dashesLeft}`;
+      if (key === fullKeyRef.current) {
+        patch({ m });
+        return m;
+      }
       const [history, stepHandles, stepRounds] = await Promise.all([
-        readHistory(c, id, START, NET.fromBlock),
+        readHistory(c, id, START, fromBlockRef.current.get(id) ?? NET.fromBlock),
         c.getStepHandles(id) as Promise<string[]>,
         c.getStepRounds(id).then((r: bigint[]) => r.map(Number)),
       ]);
@@ -148,6 +203,9 @@ export function useChase(account: Account) {
         sniffs.set(r.round, manhattan(pos, r.houndsAfter[r.sniffer]) <= HEATH.sniffRadius);
       }
       atRef.current = cells[cells.length - 1];
+      // a load-balanced node can serve the state before the events: read again next poll if so
+      if (historyCaughtUp(m, history)) fullKeyRef.current = key;
+      if (history.created) fromBlockRef.current.set(id, history.created.block);
       patch({
         m,
         history,
@@ -158,15 +216,18 @@ export function useChase(account: Account) {
       });
       return m;
     },
-    [decryptor, patch],
+    [decryptor, patch, forget],
   );
 
   // poll the match while it is on
   useEffect(() => {
     let stop = false;
+    let ticks = 0;
     const tick = async () => {
-      const bal = await provider.getBalance(walletRef.current.address).catch(() => undefined);
-      if (bal !== undefined) patch({ balance: formatEther(bal) });
+      if (ticks++ % 5 === 0) {
+        const bal = await provider.getBalance(walletRef.current.address).catch(() => undefined);
+        if (bal !== undefined) patch({ balance: formatEther(bal) });
+      }
       const id = view.matchId;
       if (id === undefined) return;
       try {
@@ -204,7 +265,7 @@ export function useChase(account: Account) {
         r.decryptionProof,
         await lowFees(provider),
       );
-      await tx.wait();
+      await confirm(tx);
     };
     const loop = async () => {
       while (!stop) {
@@ -238,10 +299,8 @@ export function useChase(account: Account) {
         await getFhe();
         setStatus({ kind: "busy", text: "Drawing your den with on-chain randomness…" });
         const c = contractRef.current;
-        const rc = await (await c.createMatch(hunter ?? ZeroAddress, await lowFees(provider))).wait();
-        const ev = (rc!.logs as { topics: string[]; data: string }[])
-          .map((l) => c.interface.parseLog(l))
-          .find((e) => e?.name === "MatchCreated");
+        const rc = await confirm(await c.createMatch(hunter ?? ZeroAddress, await lowFees(provider)));
+        const ev = rc.logs.map((l) => c.interface.parseLog(l)).find((e) => e?.name === "MatchCreated");
         const id: bigint = ev!.args.matchId;
         localStorage.setItem(matchKey(walletRef.current.address), id.toString());
         clearRef.current.clear();
@@ -316,7 +375,7 @@ export function useChase(account: Account) {
           : dirs.length > 1
             ? await c.dash(id, enc.handles[0], enc.handles[1], enc.proof, fees)
             : await c.move(id, enc.handles[0], enc.proof, fees);
-        await tx.wait();
+        await confirm(tx);
         // show the new turn before unlocking the controls, so a second click can't land in a finished turn
         patch({ movedRound: m && (pending ? m.round + 1 : m.round) });
         setStatus({ kind: "busy", text: "Move confirmed. Updating the board…" });
@@ -329,20 +388,7 @@ export function useChase(account: Account) {
     [ensureGas, patch, prefetchPack, refresh, roundResult, setStatus, view.matchId, view.m],
   );
 
-  const leave = useCallback(() => {
-    localStorage.removeItem(matchKey(walletRef.current.address));
-    clearRef.current.clear();
-    patch({
-      matchId: undefined,
-      m: undefined,
-      history: undefined,
-      route: [],
-      stepRounds: [],
-      at: undefined,
-      trail: undefined,
-      status: { kind: "idle" },
-    });
-  }, [patch]);
+  const leave = forget;
 
   return { view, start, play, leave, dismiss: () => setStatus({ kind: "idle" }) };
 }

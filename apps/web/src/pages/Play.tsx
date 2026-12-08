@@ -301,6 +301,12 @@ function Game({ account }: { account: Account }) {
         view.matchId !== undefined ? (
           <section className="intro">
             <p className="lede">Loading your chase…</p>
+            <p className="fine">
+              Reading it from the chain and decrypting your square.{" "}
+              <button className="linkish" onClick={leave}>
+                Start a new chase instead
+              </button>
+            </p>
           </section>
         ) : (
           <Rules

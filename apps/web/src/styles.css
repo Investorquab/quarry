@@ -1065,3 +1065,11 @@ tr.me td {
     display: none;
   }
 }
+button.linkish {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--course);
+  text-decoration: underline;
+  font: inherit;
+}
