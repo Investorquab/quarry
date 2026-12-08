@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { DIRS, Dir, HEATH, HOUNDS, label, quarryStep, towards } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory } from "@quarry/client";
 import { TxLink } from "../components/TxLink";
+import { useAccount, type Account } from "../lib/account";
 import { Board, HOUND_LETTERS } from "../components/Board";
 import { useChase } from "../game/useChase";
 import { NET } from "../lib/env";
@@ -20,7 +21,7 @@ const KEYS: Record<string, Dir> = {
 };
 
 /** A link to the transaction on the block explorer; nothing on a local chain, which has none. */
-function Rules({ onStart, busy }: { onStart: () => void; busy: boolean }) {
+function Rules({ onStart, busy, account }: { onStart: () => void; busy: boolean; account: Account }) {
   return (
     <section className="intro">
       <h1>You are the Quarry.</h1>
@@ -37,7 +38,9 @@ function Rules({ onStart, busy }: { onStart: () => void; busy: boolean }) {
         Start a chase
       </button>
       <p className="fine">
-        No wallet needed: a guest key is made in this browser and topped up with free test gas on {NET.name}.
+        {account.kind === "guest"
+          ? `No wallet needed: a guest key is made in this browser and topped up with free test gas on ${NET.name}. You can use your own wallet from the top right instead.`
+          : `Playing with your wallet ${account.address.slice(0, 6)}…. If it is low on ${NET.name} gas, the faucet tops it up.`}
       </p>
     </section>
   );
@@ -113,8 +116,14 @@ function outcomeText(o: Outcome, round: number): [string, string] {
   }
 }
 
+/** Remount the game when the player switches between the guest key and their wallet. */
 export function Play() {
-  const { view, start, play, leave, dismiss } = useChase();
+  const account = useAccount();
+  return <Game key={account.address} account={account} />;
+}
+
+function Game({ account }: { account: Account }) {
+  const { view, start, play, leave, dismiss } = useChase(account);
   const [dashing, setDashing] = useState(false);
   const [planned, setPlanned] = useState<number>();
   const { m, at, history, trail } = view;
@@ -188,7 +197,7 @@ export function Play() {
             <p className="lede">Loading your chase…</p>
           </section>
         ) : (
-          <Rules onStart={start} busy={busy} />
+          <Rules onStart={start} busy={busy} account={account} />
         )
       ) : (
         <>

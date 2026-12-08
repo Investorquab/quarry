@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Outcome, readMatch } from "@quarry/client";
 import { fetchChases, type ChaseSummary } from "../lib/api";
-import { guestWallet, readOnlyQuarry } from "../lib/chain";
+import { readOnlyQuarry } from "../lib/chain";
+import { useAccount } from "../lib/account";
 
 const RESULT: Record<number, string> = {
   [Outcome.None]: "Playing",
@@ -81,7 +82,7 @@ function Table({ rows, empty }: { rows: ChaseSummary[]; empty: React.ReactNode }
 }
 
 export function Chases() {
-  const me = guestWallet().address.toLowerCase();
+  const me = useAccount().address.toLowerCase();
   const [all, setAll] = useState<ChaseSummary[]>();
   const [error, setError] = useState<string>();
 
@@ -113,7 +114,7 @@ export function Chases() {
             rows={all.filter((c) => c.quarry === me)}
             empty={
               <>
-                None yet from this browser. <Link to="/play">Start a chase</Link>.
+                None yet from this account. <Link to="/play">Start a chase</Link>.
               </>
             }
           />

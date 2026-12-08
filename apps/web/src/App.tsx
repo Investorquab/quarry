@@ -6,7 +6,9 @@ import { Chase } from "./pages/Chase";
 import { Chases } from "./pages/Chases";
 import { Fair } from "./pages/Fair";
 import { Landing } from "./pages/Landing";
-import { exportGuestKey, guestWallet, provider } from "./lib/chain";
+import { exportGuestKey, provider } from "./lib/chain";
+import { connectWallet, hasWallet, switchToGuest, useAccount } from "./lib/account";
+import { friendly } from "./lib/errors";
 import { NET } from "./lib/env";
 
 export function Logo() {
@@ -18,34 +20,63 @@ export function Logo() {
   );
 }
 
-function GuestChip() {
+function AccountChip() {
+  const account = useAccount();
   const [bal, setBal] = useState<string>();
-  const address = guestWallet().address;
+  const [error, setError] = useState<string>();
+  const [connecting, setConnecting] = useState(false);
+  const { address, kind } = account;
   useEffect(() => {
-    const t = setInterval(
-      () =>
-        provider.getBalance(address).then(
-          (b) => setBal(formatEther(b)),
-          () => undefined,
-        ),
-      5000,
-    );
-    provider.getBalance(address).then(
-      (b) => setBal(formatEther(b)),
-      () => undefined,
-    );
+    setBal(undefined);
+    const load = () =>
+      provider.getBalance(address).then(
+        (b) => setBal(formatEther(b)),
+        () => undefined,
+      );
+    load();
+    const t = setInterval(load, 5000);
     return () => clearInterval(t);
   }, [address]);
+
+  const connect = async () => {
+    setConnecting(true);
+    setError(undefined);
+    try {
+      await connectWallet();
+    } catch (e) {
+      setError(friendly(e));
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   return (
     <details className="chip">
       <summary>
-        Guest {address.slice(0, 6)}… · {bal === undefined ? "…" : Number(bal).toFixed(4)} ETH
+        {kind === "guest" ? "Guest" : "Wallet"} {address.slice(0, 6)}… ·{" "}
+        {bal === undefined ? "…" : Number(bal).toFixed(4)} ETH
       </summary>
       <div className="chip-menu">
-        <p className="fine">
-          This key lives only in this browser and holds free {NET.name} test ETH. Export it to keep your chases.
-        </p>
-        <button onClick={() => navigator.clipboard?.writeText(exportGuestKey() ?? "")}>Copy guest key</button>
+        {kind === "guest" ? (
+          <>
+            <p className="fine">
+              This key lives only in this browser and holds free {NET.name} test ETH. Export it to keep your chases.
+            </p>
+            <button onClick={() => navigator.clipboard?.writeText(exportGuestKey() ?? "")}>Copy guest key</button>
+            <button onClick={connect} disabled={connecting}>
+              {connecting ? "Waiting for your wallet…" : "Use my own wallet"}
+            </button>
+            {!hasWallet() && <p className="fine">No browser wallet found in this browser.</p>}
+          </>
+        ) : (
+          <>
+            <p className="fine">
+              Playing with your own wallet on {NET.name}. It signs each move, and once to let you read your own den.
+            </p>
+            <button onClick={switchToGuest}>Back to the guest key</button>
+          </>
+        )}
+        {error && <p className="bad">{error}</p>}
       </div>
     </details>
   );
@@ -64,7 +95,7 @@ export function App() {
           <NavLink to="/chases">Chases</NavLink>
           <NavLink to="/fair">How it&apos;s fair</NavLink>
         </nav>
-        <GuestChip />
+        <AccountChip />
       </header>
       <Routes>
         <Route path="/" element={<Landing />} />

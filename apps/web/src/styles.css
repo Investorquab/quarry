@@ -681,3 +681,14 @@ a.primary {
     min-width: 560px;
   }
 }
+.chip-menu button {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  border: 2px solid var(--ink);
+  background: #fff;
+  padding: 6px 10px;
+  font-family: var(--narrow);
+  font-weight: 600;
+  text-align: left;
+}

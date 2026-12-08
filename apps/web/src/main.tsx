@@ -8,6 +8,9 @@ import "@fontsource/archivo-narrow/500.css";
 import "@fontsource/archivo-narrow/600.css";
 import "./styles.css";
 import { App } from "./App";
+import { restoreAccount } from "./lib/account";
+
+void restoreAccount();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

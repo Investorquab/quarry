@@ -17,17 +17,28 @@ import {
   type MatchHistory,
   type MatchState,
 } from "@quarry/client";
-import { guestWallet, getFhe, provider } from "../lib/chain";
+import { getFhe, provider, readOnlyQuarry } from "../lib/chain";
+import type { Account } from "../lib/account";
 import { requestGas } from "../lib/api";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
 
-const MATCH_KEY = "quarry.match.v1";
+/** The chase in progress, remembered per player so a wallet and the guest key never share one. */
+const matchKey = (address: string) => `quarry.match.v1.${address.toLowerCase()}`;
 const LOW_GAS = parseEther(NET.name === "localhost" ? "0.05" : "0.0005");
 const POLL_MS = NET.name === "localhost" ? 800 : 2500;
 /** If nobody settles a round for this long, the player's browser settles it (anyone may). */
 const SELF_SETTLE_AFTER_MS = 25_000;
 const START = [...HEATH.houndStarts] as [number, number, number];
+
+/** Chases started before matches were remembered per player belong to the guest key. */
+function migrateGuestMatch(account: Account): string | null {
+  const old = localStorage.getItem("quarry.match.v1");
+  if (old === null || account.kind !== "guest") return null;
+  localStorage.removeItem("quarry.match.v1");
+  localStorage.setItem(matchKey(account.address), old);
+  return old;
+}
 
 export type Status = { kind: "idle" } | { kind: "busy"; text: string } | { kind: "error"; text: string };
 
@@ -46,9 +57,11 @@ export interface ChaseView {
   status: Status;
 }
 
-export function useChase() {
-  const walletRef = useRef(guestWallet());
-  const contractRef = useRef<Contract>(quarryContract(NET.quarry, walletRef.current));
+/** One player's chase. The caller remounts it (with a React key) when the account changes. */
+export function useChase(account: Account) {
+  const walletRef = useRef(account);
+  /** Sends transactions; reads go through our own provider, which sees fresh state. */
+  const contractRef = useRef<Contract>(quarryContract(NET.quarry, account.signer));
   const decryptorRef = useRef<Decryptor>();
   const clearRef = useRef(new Map<string, number>());
   const settlingSince = useRef<number>();
@@ -64,7 +77,7 @@ export function useChase() {
       });
   }, []);
   const [view, setView] = useState<ChaseView>(() => {
-    const saved = localStorage.getItem(MATCH_KEY);
+    const saved = localStorage.getItem(matchKey(account.address)) ?? migrateGuestMatch(account);
     return {
       address: walletRef.current.address,
       balance: "…",
@@ -78,14 +91,14 @@ export function useChase() {
   const setStatus = useCallback((status: Status) => patch({ status }), [patch]);
 
   const decryptor = useCallback(async () => {
-    decryptorRef.current ??= new Decryptor(await getFhe(), NET.quarry, walletRef.current);
+    decryptorRef.current ??= new Decryptor(await getFhe(), NET.quarry, walletRef.current.signer);
     return decryptorRef.current;
   }, []);
 
   /** Read the match, its public history, and decrypt this player's own steps. */
   const refresh = useCallback(
     async (id: bigint) => {
-      const c = contractRef.current;
+      const c = readOnlyQuarry;
       const m = await readMatch(c, id);
       if (m.quarry.toLowerCase() !== walletRef.current.address.toLowerCase()) return;
       const [history, stepHandles, stepRounds] = await Promise.all([
@@ -172,7 +185,10 @@ export function useChase() {
   const ensureGas = useCallback(async () => {
     const addr = walletRef.current.address;
     if ((await provider.getBalance(addr)) >= LOW_GAS) return;
-    setStatus({ kind: "busy", text: "Getting free test gas for your guest key…" });
+    setStatus({
+      kind: "busy",
+      text: `Getting free test gas for your ${walletRef.current.kind === "guest" ? "guest key" : "wallet"}…`,
+    });
     const res = await requestGas(addr);
     if (!res.ok) throw new Error(`The faucet said: ${res.reason}`);
     for (let i = 0; i < 60 && (await provider.getBalance(addr)) < LOW_GAS; i++) {
@@ -192,9 +208,15 @@ export function useChase() {
         .map((l) => c.interface.parseLog(l))
         .find((e) => e?.name === "MatchCreated");
       const id: bigint = ev!.args.matchId;
-      localStorage.setItem(MATCH_KEY, id.toString());
+      localStorage.setItem(matchKey(walletRef.current.address), id.toString());
       clearRef.current.clear();
-      setStatus({ kind: "busy", text: "Decrypting your den (only you can)…" });
+      setStatus({
+        kind: "busy",
+        text:
+          walletRef.current.kind === "wallet"
+            ? "Decrypting your den (only you can). Your wallet asks you to sign once: it costs nothing…"
+            : "Decrypting your den (only you can)…",
+      });
       patch({
         matchId: id,
         route: [],
@@ -246,7 +268,7 @@ export function useChase() {
   );
 
   const leave = useCallback(() => {
-    localStorage.removeItem(MATCH_KEY);
+    localStorage.removeItem(matchKey(walletRef.current.address));
     clearRef.current.clear();
     patch({
       matchId: undefined,
