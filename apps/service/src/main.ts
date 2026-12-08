@@ -59,11 +59,14 @@ async function main() {
     corsOrigin: cfg.corsOrigin,
     trustProxy: cfg.trustProxy,
     house: house.address,
-    onTurn: (id, hash) =>
+    onTurn: (id, hash) => {
+      const at = Date.now();
+      console.log(`[house] match ${id}: move announced ${hash.slice(0, 10)}…`);
       void houseBot.early(id, hash).then(
-        (why) => why !== "sent" && console.log(`[house] early turn for match ${id}: ${why}`),
-        (e) => console.log(`[house] early turn for match ${id}: ${(e as Error).message?.slice(0, 200)}`),
-      ),
+        (why) => console.log(`[house] match ${id}: early turn ${why} after ${Date.now() - at} ms`),
+        (e) => console.log(`[house] match ${id}: early turn failed: ${(e as Error).message?.slice(0, 200)}`),
+      );
+    },
     health: async () => ({
       // the house loop ticks every second or two; a minute without one means it is stuck
       ok: Date.now() - houseBot.lastTick < 60_000,
