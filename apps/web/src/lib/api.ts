@@ -51,3 +51,28 @@ export async function fetchChases(quarry?: string): Promise<ChaseSummary[] | nul
     return null;
   }
 }
+
+export interface Leaders {
+  hiders: { address: string; played: number; escapes: number; best: number; rounds: number }[];
+  hunters: { address: string; hunts: number; catches: number; fastest?: number }[];
+}
+
+export async function fetchLeaders(): Promise<Leaders | null> {
+  try {
+    const res = await fetch(`${API}/api/leaders`);
+    return res.ok ? res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One player's record as a hider, from their finished chases. */
+export function recordOf(chases: ChaseSummary[]) {
+  const done = chases.filter((c) => c.outcome !== 0);
+  const survived = (c: ChaseSummary) => (c.outcome === 1 ? c.rounds : Math.max(0, c.rounds - 1));
+  return {
+    played: done.length,
+    escapes: done.filter((c) => c.outcome === 1).length,
+    best: done.reduce((m, c) => Math.max(m, survived(c)), 0),
+  };
+}

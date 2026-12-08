@@ -832,3 +832,20 @@ button.hound-card.pick.on {
 .end-actions button:not(.primary) {
   margin-left: 6px;
 }
+.you-tag {
+  background: var(--course);
+  color: #fff;
+  font-family: var(--narrow);
+  font-weight: 600;
+  font-size: 12px;
+  padding: 1px 6px;
+  margin-left: 4px;
+}
+tr.me td {
+  background: #fff;
+}
+.record-line {
+  font-family: var(--narrow);
+  font-weight: 600;
+  margin: 0 0 14px;
+}

@@ -24,6 +24,8 @@ export interface Stats {
 export interface ChaseSummary {
   id: string;
   quarry: string;
+  /** Who played the hounds: the house, or a friend. */
+  hounds: string;
   startedAt: number;
   /** Rounds the Quarry has moved in. */
   rounds: number;
@@ -109,6 +111,10 @@ export class StatsIndexer {
   }
 
   /** Newest first; only one player's chases when `quarry` is given. */
+  all(): Iterable<ChaseSummary> {
+    return this.chases.values();
+  }
+
   list(opts: { quarry?: string; limit?: number } = {}): ChaseSummary[] {
     const who = opts.quarry?.toLowerCase();
     const all = [...this.chases.values()].filter((c) => !who || c.quarry === who);
@@ -123,6 +129,7 @@ export class StatsIndexer {
         this.chases.set(String(e.args.matchId), {
           id: String(e.args.matchId),
           quarry: String(e.args.quarry).toLowerCase(),
+          hounds: String(e.args.hounds).toLowerCase(),
           startedAt: await this.time(e.blockNumber),
           rounds: 0,
           outcome: 0,
@@ -163,4 +170,62 @@ export class StatsIndexer {
       }
     }
   }
+}
+
+export interface HiderRow {
+  address: string;
+  played: number;
+  escapes: number;
+  /** Most rounds survived in one chase. */
+  best: number;
+  /** Rounds survived over all chases. */
+  rounds: number;
+}
+
+export interface HunterRow {
+  address: string;
+  hunts: number;
+  catches: number;
+  /** The earliest round they caught someone in, if ever. */
+  fastest?: number;
+}
+
+/** Rounds the Quarry got through without being caught. */
+export function survived(c: ChaseSummary): number {
+  if (c.outcome === OUTCOME_ESCAPED) return c.rounds;
+  return Math.max(0, c.rounds - 1);
+}
+
+/**
+ * Leaderboards from finished chases. Hiders rank by escapes, then their best survival, then total rounds;
+ * hunters are friends who played the hounds (never the house), ranked by catches, then the fastest catch.
+ */
+export function leaders(chases: Iterable<ChaseSummary>, house: string, limit = 20) {
+  const hiders = new Map<string, HiderRow>();
+  const hunters = new Map<string, HunterRow>();
+  for (const c of chases) {
+    if (c.outcome === 0) continue;
+    const h = hiders.get(c.quarry) ?? { address: c.quarry, played: 0, escapes: 0, best: 0, rounds: 0 };
+    h.played++;
+    if (c.outcome === OUTCOME_ESCAPED) h.escapes++;
+    h.best = Math.max(h.best, survived(c));
+    h.rounds += survived(c);
+    hiders.set(c.quarry, h);
+    if (c.hounds === house.toLowerCase()) continue;
+    const t = hunters.get(c.hounds) ?? { address: c.hounds, hunts: 0, catches: 0 };
+    t.hunts++;
+    if (c.outcome === OUTCOME_CAUGHT) {
+      t.catches++;
+      t.fastest = Math.min(t.fastest ?? Infinity, c.rounds);
+    }
+    hunters.set(c.hounds, t);
+  }
+  return {
+    hiders: [...hiders.values()]
+      .sort((a, b) => b.escapes - a.escapes || b.best - a.best || b.rounds - a.rounds)
+      .slice(0, limit),
+    hunters: [...hunters.values()]
+      .sort((a, b) => b.catches - a.catches || (a.fastest ?? 99) - (b.fastest ?? 99))
+      .slice(0, limit),
+  };
 }

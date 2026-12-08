@@ -8,6 +8,7 @@ import { useAccount, type Account } from "../lib/account";
 import { Board, HOUND_LETTERS } from "../components/Board";
 import { useChase } from "../game/useChase";
 import { houseAddress } from "../lib/chain";
+import { fetchChases, recordOf } from "../lib/api";
 import { coach, type CoachLine } from "../game/coach";
 import { NET } from "../lib/env";
 
@@ -53,6 +54,7 @@ function Rules({
         </p>
       )}
       <h1>Hide from the hounds.</h1>
+      <MyRecord address={account.address} />
       <ol className="rules big">
         <li>You hide somewhere on the map. Three hounds hunt you.</li>
         <li>Each round you move one square in secret, then the hounds move.</li>
@@ -77,6 +79,25 @@ function Rules({
       </p>
       <p className="fine">The game explains each new thing as it happens.</p>
     </section>
+  );
+}
+
+/** "Your record" from the service's index: a reason to beat yesterday's run. */
+function MyRecord({ address }: { address: string }) {
+  const [r, setR] = useState<ReturnType<typeof recordOf>>();
+  useEffect(() => {
+    fetchChases(address).then(
+      (c) => c && setR(recordOf(c)),
+      () => undefined,
+    );
+  }, [address]);
+  if (!r || r.played === 0) return null;
+  return (
+    <p className="record-line">
+      Your record: {r.played} {r.played === 1 ? "chase" : "chases"} · {r.escapes}{" "}
+      {r.escapes === 1 ? "escape" : "escapes"} · best run {r.best} of {HEATH.rounds} rounds ·{" "}
+      <Link to="/leaders">Leaderboard</Link>
+    </p>
   );
 }
 

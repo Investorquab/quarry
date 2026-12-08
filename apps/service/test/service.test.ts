@@ -4,7 +4,7 @@ import { HEATH, distances, manhattan } from "@quarry/core";
 import { Outcome, Phase, linkHounds, type MatchHistory, type MatchState } from "@quarry/client";
 import { DripLimiter } from "../src/drip.js";
 import { decideTurn } from "../src/house.js";
-import { StatsIndexer, median } from "../src/stats.js";
+import { StatsIndexer, leaders, median, type ChaseSummary } from "../src/stats.js";
 import type { Contract, Provider } from "ethers";
 
 const A = "0x1111111111111111111111111111111111111111";
@@ -65,8 +65,8 @@ describe("StatsIndexer", () => {
     args,
   });
   const events = [
-    ev(1, "MatchCreated", { matchId: 1n, quarry: A }),
-    ev(2, "MatchCreated", { matchId: 2n, quarry: B }),
+    ev(1, "MatchCreated", { matchId: 1n, quarry: A, hounds: B }),
+    ev(2, "MatchCreated", { matchId: 2n, quarry: B, hounds: A }),
     ev(3, "QuarryMoved", { matchId: 1n, round: 1n, dashed: true }),
     ev(5, "RoundSettled", { matchId: 1n, round: 1n, caught: true }),
     ev(5, "MatchEnded", { matchId: 1n, outcome: 2n, round: 1n }),
@@ -88,7 +88,7 @@ describe("StatsIndexer", () => {
     expect(s.medianRoundSeconds).toBe(24);
     expect(idx.list().map((c) => c.id)).toEqual(["2", "1"]);
     expect(idx.list({ quarry: A.toUpperCase().replace("0X", "0x") })).toEqual([
-      { id: "1", quarry: A, startedAt: 1012, rounds: 1, outcome: 2, endedAt: 1060, routeLegal: true },
+      { id: "1", quarry: A, hounds: B, startedAt: 1012, rounds: 1, outcome: 2, endedAt: 1060, routeLegal: true },
     ]);
   });
 
@@ -96,6 +96,34 @@ describe("StatsIndexer", () => {
     const idx = new StatsIndexer(contract, { ...provider, getBlockNumber: async () => 5 } as Provider, 0);
     expect((await idx.update()).block).toBe(3);
     expect(idx.list({ quarry: A })[0].outcome).toBe(0);
+  });
+});
+
+describe("leaders", () => {
+  const H = "0x9999999999999999999999999999999999999999";
+  const c = (quarry: string, hounds: string, outcome: number, rounds: number): ChaseSummary => ({
+    id: String(Math.random()),
+    quarry,
+    hounds,
+    outcome,
+    rounds,
+    startedAt: 0,
+  });
+
+  it("ranks hiders by escapes, then best survival, and skips chases still on", () => {
+    const { hiders } = leaders([c(A, H, 2, 6), c(A, H, 1, 8), c(B, H, 2, 7), c(B, H, 2, 3), c(A, H, 0, 2)], H);
+    expect(hiders).toEqual([
+      { address: A, played: 2, escapes: 1, best: 8, rounds: 13 },
+      { address: B, played: 2, escapes: 0, best: 6, rounds: 8 },
+    ]);
+  });
+
+  it("counts only friends as hunters, never the house", () => {
+    const { hunters } = leaders([c(A, B, 2, 4), c(A, B, 1, 8), c(B, H, 2, 2), c(B, A, 2, 6)], H.toUpperCase());
+    expect(hunters).toEqual([
+      { address: B, hunts: 2, catches: 1, fastest: 4 },
+      { address: A, hunts: 1, catches: 1, fastest: 6 },
+    ]);
   });
 });
 

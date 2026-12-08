@@ -51,6 +51,7 @@ async function main() {
     stats,
     corsOrigin: cfg.corsOrigin,
     trustProxy: cfg.trustProxy,
+    house: house.address,
     health: async () => ({
       ok: true,
       chain: cfg.net.name,

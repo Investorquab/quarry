@@ -1,12 +1,14 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Drip } from "./drip.js";
-import type { StatsIndexer } from "./stats.js";
+import { leaders, type StatsIndexer } from "./stats.js";
 
 export interface ServerDeps {
   drip: Drip;
   stats: StatsIndexer;
   health: () => Promise<Record<string, unknown>>;
   corsOrigin: string;
+  /** The house's address: its hound play doesn't count on the hunters' board. */
+  house: string;
   trustProxy: boolean;
 }
 
@@ -28,7 +30,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   return v && typeof v === "object" ? v : {};
 }
 
-/** A small JSON API: GET /api/health, /api/stats, /api/chases[?quarry=0x…], POST /api/drip {address}. */
+/** A small JSON API: GET /api/health, /api/stats, /api/chases[?quarry=0x…], /api/leaders, POST /api/drip {address}. */
 export function makeServer(d: ServerDeps): Server {
   const send = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, {
@@ -54,6 +56,7 @@ export function makeServer(d: ServerDeps): Server {
           return send(res, 400, { error: "bad address" });
         return send(res, 200, d.stats.list({ quarry }));
       }
+      if (req.method === "GET" && path === "/api/leaders") return send(res, 200, leaders(d.stats.all(), d.house));
       if (req.method === "POST" && path === "/api/drip") {
         const { address } = await readJson(req);
         if (typeof address !== "string") return send(res, 400, { ok: false, reason: "address required" });
