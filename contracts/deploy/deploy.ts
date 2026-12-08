@@ -6,10 +6,20 @@ import { configFor } from "../scripts/config";
 const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
   const { deployer } = await hre.getNamedAccounts();
   const house = process.env.HOUSE_ADDRESS ?? deployer;
+  // On live networks, price gas from the current base fee instead of the plugin's 1 gwei default:
+  // Sepolia charges heavily per byte of deployed code (about 26M gas here) but gas itself is cheap.
+  const fees: { maxFeePerGas?: string; maxPriorityFeePerGas?: string } = {};
+  if (hre.network.live) {
+    const block = await hre.ethers.provider.getBlock("latest");
+    const tip = 1_000_000n; // 0.001 gwei
+    fees.maxPriorityFeePerGas = tip.toString();
+    fees.maxFeePerGas = ((block?.baseFeePerGas ?? 0n) * 3n + tip).toString();
+  }
   const deployed = await hre.deployments.deploy("Quarry", {
     from: deployer,
     args: [configFor(), house],
     log: true,
+    ...fees,
   });
   console.log(`Quarry: ${deployed.address} (house ${house})`);
 };
