@@ -26,11 +26,17 @@ describe("DripLimiter", () => {
     expect(l.check(A, "ip2").ok).toBe(true);
   });
 
-  it("funds one address per network a day", () => {
-    const { l } = make();
+  it("funds a few addresses per network a day", () => {
+    let t = 0;
+    const l = new DripLimiter(parseEther("0.003"), parseEther("1"), () => t, 2);
     l.record(A, "ip1");
-    expect(l.check(B, "ip1")).toEqual({ ok: false, reason: "this network was funded today" });
-    expect(l.check(B, "ip2").ok).toBe(true);
+    expect(l.check(B, "ip1").ok).toBe(true);
+    l.record(B, "ip1");
+    const C = "0x3333333333333333333333333333333333333333";
+    expect(l.check(C, "ip1")).toEqual({ ok: false, reason: "this network has had its gas for today" });
+    expect(l.check(C, "ip2").ok).toBe(true);
+    t += 25 * HOUR;
+    expect(l.check(C, "ip1").ok).toBe(true);
   });
 
   it("stops at the daily cap and starts again the next day", () => {

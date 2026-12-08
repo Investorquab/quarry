@@ -44,7 +44,7 @@ async function main() {
     turnTimeout: Number(await contract.turnTimeout()),
   });
   const stats = new StatsIndexer(contract, provider, cfg.net.fromBlock);
-  const drip = new Drip(dripWallet, new DripLimiter(cfg.dripAmount, cfg.dripDailyCap));
+  const drip = new Drip(dripWallet, new DripLimiter(cfg.dripAmount, cfg.dripDailyCap, Date.now, cfg.dripPerIp));
 
   const server = makeServer({
     drip,

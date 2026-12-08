@@ -12,6 +12,7 @@ export interface Config {
   dripKey: string;
   dripAmount: bigint;
   dripDailyCap: bigint;
+  dripPerIp: number;
   port: number;
   corsOrigin: string;
   trustProxy: boolean;
@@ -32,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dripKey: env.DRIP_PRIVATE_KEY || houseKey,
     dripAmount: parseEther(env.DRIP_AMOUNT_ETH || "0.003"),
     dripDailyCap: parseEther(env.DRIP_DAILY_CAP_ETH || "0.05"),
+    dripPerIp: Number(env.DRIP_PER_IP || (net.name === "localhost" ? 1000 : 5)),
     port: Number(env.PORT || 8787),
     corsOrigin: env.CORS_ORIGIN || "*",
     trustProxy: env.TRUST_PROXY === "1",
