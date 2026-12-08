@@ -8,6 +8,7 @@ import {
   publicDecrypt,
   readHistory,
   readMatch,
+  retry,
   trailFrom,
   type Fhe,
   type MatchHistory,
@@ -58,6 +59,8 @@ export interface HouseOptions {
 export class House {
   readonly dist: number[][];
   private sniffs = new Map<string, boolean>();
+  /** (match, round, phase) the house already acted on, so a stale read never makes it act twice. */
+  private acted = new Map<string, number>();
   private active = new Set<bigint>();
   private scanned = 0n;
   private starts?: [number, number, number];
@@ -71,6 +74,8 @@ export class House {
   }
 
   async tick(): Promise<void> {
+    const hour = Date.now() - 60 * 60 * 1000;
+    for (const [k, t] of this.acted) if (t < hour) this.acted.delete(k);
     const c = this.o.contract;
     this.starts ??= (await c.getHoundStarts()).map(Number) as [number, number, number];
     const count: bigint = await c.matchCount();
@@ -87,32 +92,48 @@ export class House {
   }
 
   /** Do whatever the match is waiting for. Returns true once there is nothing left to do. */
+  /**
+   * Do whatever the match is waiting for, and keep going in the same call while the house can:
+   * hounds' turn, then the settlement, then (if it ended) the route. Each next step reads the match
+   * as of the block the last transaction landed in, so a lagging RPC node cannot make it act twice.
+   * Returns true once there is nothing left to do.
+   */
   async step(id: bigint): Promise<boolean> {
-    const m = await readMatch(this.o.contract, id);
-    switch (m.phase) {
-      case Phase.HoundTurn:
-        if (m.hounds.toLowerCase() === this.o.house.toLowerCase()) await this.houndTurn(m);
-        else await this.maybeTimeout(m);
-        return false;
-      case Phase.QuarryTurn:
-        await this.maybeTimeout(m);
-        return false;
-      case Phase.Settling:
-        await this.settle(m);
-        return false;
-      case Phase.Ended:
-        if (m.routeChecked) return true;
-        await this.publishRoute(m);
-        return true;
-      default:
-        return true;
+    let m = await readMatch(this.o.contract, id);
+    for (let guard = 0; guard < 4; guard++) {
+      const key = `${id}:${m.round}:${m.phase}`;
+      if (this.acted.has(key)) return false; // already sent; wait for the chain to catch up
+      let block: number | undefined;
+      switch (m.phase) {
+        case Phase.HoundTurn:
+          if (m.hounds.toLowerCase() !== this.o.house.toLowerCase()) return this.maybeTimeout(m).then(() => false);
+          block = await this.houndTurn(m);
+          break;
+        case Phase.QuarryTurn:
+          await this.maybeTimeout(m);
+          return false;
+        case Phase.Settling:
+          block = await this.settle(m);
+          break;
+        case Phase.Ended:
+          if (m.routeChecked) return true;
+          await this.publishRoute(m);
+          return true;
+        default:
+          return true;
+      }
+      this.acted.set(key, Date.now());
+      m = await retry(() => readMatch(this.o.contract, id, block), { tries: 10, waitMs: 1500 });
     }
+    return false;
   }
 
-  private async send(what: string, tx: Promise<{ wait(): Promise<unknown>; hash: string }>) {
+  /** Send a transaction, wait for it, and return the block it landed in. */
+  private async send(what: string, tx: Promise<{ wait(): Promise<{ blockNumber: number } | null>; hash: string }>) {
     const sent = await tx;
-    await sent.wait();
+    const receipt = await sent.wait();
     this.log(`${what} ${sent.hash}`);
+    return receipt?.blockNumber;
   }
 
   async houndTurn(m: MatchState) {
@@ -130,7 +151,7 @@ export class House {
     }
     const turn = decideTurn(this.o.map, this.dist, m, history, sniffs);
     const fees = await lowFees(this.o.provider);
-    await this.send(
+    return this.send(
       `match ${m.id} round ${m.round}: hounds to ${turn.cells.join(",")} sniff ${turn.sniffer}`,
       this.o.contract.houndTurn(m.id, turn.cells, turn.sniffer, fees),
     );
@@ -140,7 +161,7 @@ export class House {
     const cover = this.o.map.coverRounds.includes(m.round);
     const r = await publicDecrypt(this.o.fhe, cover ? [m.caught, m.coverPos] : [m.caught]);
     const fees = await lowFees(this.o.provider);
-    await this.send(
+    return this.send(
       `match ${m.id} round ${m.round}: settled`,
       this.o.contract.settleRound(m.id, r.abiEncodedClearValues, r.decryptionProof, fees),
     );

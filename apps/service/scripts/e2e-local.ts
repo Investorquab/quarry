@@ -6,7 +6,7 @@
  *   3. pnpm --filter @quarry/service e2e
  */
 import { JsonRpcProvider, Wallet, ZeroAddress } from "ethers";
-import { HEATH, quarryStep, movesFrom, manhattan, type Dir } from "@quarry/core";
+import { Dir, HEATH, quarryStep, movesFrom, manhattan } from "@quarry/core";
 import {
   Decryptor,
   LOCALHOST,
@@ -55,7 +55,7 @@ async function main() {
     const options = movesFrom(HEATH, at, m.houndCells);
     const score = (d: Dir) =>
       Math.min(...m.houndCells.map((h) => manhattan(quarryStep(HEATH, at, d, m.houndCells), h)));
-    const dir = options.reduce((a, b) => (score(b) > score(a) ? b : a));
+    const dir = [...options, Dir.HOLD as Dir].reduce((a, b) => (score(b) > score(a) ? b : a));
     const enc = await encryptDirs(fhe, addr, guest.address, [dir]);
     await (await c.move(id, enc.handles[0], enc.proof, await lowFees(provider))).wait();
     at = quarryStep(HEATH, at, dir, m.houndCells);

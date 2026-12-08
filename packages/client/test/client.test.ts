@@ -89,3 +89,13 @@ describe("isNotReady", () => {
     expect(isNotReady(new Error("insufficient funds"))).toBe(false);
   });
 });
+
+describe("pickFromPack", () => {
+  const pack = { handles: ["n", "s", "w", "e", "h", "n2", "s2", "w2", "e2", "h2"], proof: "0xp" };
+  it("picks one handle for a move and one from each half for a dash", async () => {
+    const { pickFromPack } = await import("../src/index.js");
+    expect(pickFromPack(pack, [3]).handles).toEqual(["e"]);
+    expect(pickFromPack(pack, [0, 0]).handles).toEqual(["n", "n2"]);
+    expect(pickFromPack(pack, [2, 1]).proof).toBe("0xp");
+  });
+});

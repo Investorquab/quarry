@@ -5,13 +5,15 @@ import {
   Decryptor,
   NO_SNIFF,
   Phase,
-  encryptDirs,
+  encryptPack,
+  pickFromPack,
   lowFees,
   publicDecrypt,
   quarryContract,
   readHistory,
   readMatch,
   trailFrom,
+  type DirPack,
   type MatchHistory,
   type MatchState,
 } from "@quarry/client";
@@ -50,6 +52,17 @@ export function useChase() {
   const decryptorRef = useRef<Decryptor>();
   const clearRef = useRef(new Map<string, number>());
   const settlingSince = useRef<number>();
+  /** Directions encrypted ahead of time, so a move goes out as soon as the player picks it. */
+  const packRef = useRef<Promise<DirPack | undefined>>();
+
+  const prefetchPack = useCallback(() => {
+    packRef.current ??= getFhe()
+      .then((fhe) => encryptPack(fhe, NET.quarry, walletRef.current.address))
+      .catch(() => {
+        packRef.current = undefined; // try again later, or encrypt on demand
+        return undefined;
+      });
+  }, []);
   const [view, setView] = useState<ChaseView>(() => {
     const saved = localStorage.getItem(MATCH_KEY);
     return {
@@ -122,6 +135,8 @@ export function useChase() {
       try {
         const m = await refresh(id);
         if (!m) return;
+        // get the next move's encryption ready while the hounds move and the player thinks
+        if (m.phase !== Phase.Ended) prefetchPack();
         if (m.phase === Phase.Settling) {
           settlingSince.current ??= Date.now();
           if (Date.now() - settlingSince.current > SELF_SETTLE_AFTER_MS) await settleMyself(m);
@@ -152,7 +167,7 @@ export function useChase() {
     return () => {
       stop = true;
     };
-  }, [view.matchId, refresh, patch]);
+  }, [view.matchId, refresh, patch, prefetchPack]);
 
   const ensureGas = useCallback(async () => {
     const addr = walletRef.current.address;
@@ -206,7 +221,13 @@ export function useChase() {
       try {
         await ensureGas();
         setStatus({ kind: "busy", text: dirs.length > 1 ? "Sealing your dash…" : "Sealing your move…" });
-        const enc = await encryptDirs(await getFhe(), NET.quarry, walletRef.current.address, dirs);
+        prefetchPack();
+        const pack = await packRef.current;
+        packRef.current = undefined;
+        const enc = pickFromPack(
+          pack ?? (await encryptPack(await getFhe(), NET.quarry, walletRef.current.address)),
+          dirs,
+        );
         setStatus({ kind: "busy", text: "Sending it to the contract, which checks it without seeing it…" });
         const c = contractRef.current;
         const fees = await lowFees(provider);
@@ -221,7 +242,7 @@ export function useChase() {
         setStatus({ kind: "error", text: friendly(e) });
       }
     },
-    [ensureGas, refresh, setStatus, view.matchId],
+    [ensureGas, prefetchPack, refresh, setStatus, view.matchId],
   );
 
   const leave = useCallback(() => {

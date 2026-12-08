@@ -45,8 +45,9 @@ export interface MatchState {
   coverPos: string;
 }
 
-export async function readMatch(c: Contract, id: bigint): Promise<MatchState> {
-  const m = await c.getMatch(id);
+/** Read a match; pass `blockTag` to read it as of a given block (e.g. the one a transaction landed in). */
+export async function readMatch(c: Contract, id: bigint, blockTag?: number): Promise<MatchState> {
+  const m = blockTag === undefined ? await c.getMatch(id) : await c.getMatch(id, { blockTag });
   return {
     id,
     quarry: m.quarry,

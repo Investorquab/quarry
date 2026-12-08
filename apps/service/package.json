@@ -12,7 +12,8 @@
     "start": "node dist/main.js",
     "dev": "tsx src/main.ts",
     "e2e": "tsx scripts/e2e-local.ts",
-    "lint": "prettier --check src test scripts --ignore-path ../../.prettierignore"
+    "lint": "prettier --check src test scripts --ignore-path ../../.prettierignore",
+    "live": "tsx scripts/live-chase.ts"
   },
   "dependencies": {
     "@fhevm/mock-utils": "0.4.2",

@@ -61,7 +61,9 @@ const ZERO = "0x" + "00".repeat(32);
 /** Results are not ready until the coprocessor has computed them; the gateway may also lag the chain. */
 export function isNotReady(e: unknown): boolean {
   const s = String((e as { message?: string })?.message ?? e);
-  return /not initialized|not authorized|not ready|not found|404|503/i.test(s);
+  return /not initialized|not authorized|not allowed|not ready|not found|header not found|unknown block|404|503/i.test(
+    s,
+  );
 }
 
 export async function retry<T>(f: () => Promise<T>, opts: { tries?: number; waitMs?: number } = {}): Promise<T> {
@@ -138,4 +140,25 @@ export class Decryptor {
 /** Public decryption with the KMS proof, ready to pass to settleRound or publishRoute. */
 export async function publicDecrypt(fhe: Fhe, handles: string[]) {
   return retry(() => fhe.publicDecrypt(handles));
+}
+
+/**
+ * Every direction, encrypted twice under one proof: [N,S,W,E,HOLD, N,S,W,E,HOLD]. Made while the player
+ * thinks, so a move goes out the moment they choose. Only the handles sent ever reach the chain; a pack
+ * is used once and thrown away, so no two rounds share a ciphertext.
+ */
+export interface DirPack {
+  handles: string[];
+  proof: string;
+}
+
+export async function encryptPack(fhe: Fhe, contract: string, user: string): Promise<DirPack> {
+  const e = await encryptDirs(fhe, contract, user, [0, 1, 2, 3, 4, 0, 1, 2, 3, 4]);
+  return { handles: e.handles, proof: e.proof };
+}
+
+/** The handles for a move ([dir]) or a dash ([first, second]) out of a pack. */
+export function pickFromPack(pack: DirPack, dirs: number[]): Encrypted {
+  const h = dirs.length > 1 ? [pack.handles[dirs[0]], pack.handles[5 + dirs[1]]] : [pack.handles[dirs[0]]];
+  return { handles: h, proof: pack.proof };
 }

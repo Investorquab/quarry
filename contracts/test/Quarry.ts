@@ -235,6 +235,28 @@ describe("Quarry", function () {
     });
   });
 
+  describe("pre-encrypted packs", function () {
+    // the web app encrypts all five directions twice while the player thinks, then sends just the
+    // handle it needs: the unused ciphertexts never reach the chain, so nothing links two rounds
+    it("accepts one move and one dash picked out of a ten-handle pack", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      const pack = async () => {
+        const inp = fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address);
+        for (let i = 0; i < 10; i++) inp.add8(i % 5);
+        return inp.encrypt();
+      };
+      let k = await pack();
+      await (await ctx.c.connect(ctx.quarry).move(p.id, k.handles[Dir.N], k.inputProof)).wait();
+      expect(await p.pos()).to.eq(10);
+      await p.houndsStay();
+      await p.settle();
+      k = await pack();
+      await (await ctx.c.connect(ctx.quarry).dash(p.id, k.handles[Dir.W], k.handles[5 + Dir.S], k.inputProof)).wait();
+      expect(await p.pos()).to.eq(17);
+    });
+  });
+
   describe("dash", function () {
     it("takes two secret steps in one turn and spends a dash", async function () {
       const ctx = await deployQuarry();
