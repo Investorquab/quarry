@@ -249,6 +249,59 @@ contract Quarry is ZamaEthereumConfig {
     function settleRound(uint256 matchId, bytes calldata cleartexts, bytes calldata proof) external {
         Match storage m = _matches[matchId];
         _expectPhase(m, Phase.Settling);
+        _settle(matchId, m, cleartexts, proof);
+    }
+
+    /// @notice Settle the last round and make the next secret move in one transaction, saving a block per
+    ///         round. If someone already settled the round, this only moves. If the result ends the match
+    ///         (caught, or the last round survived), it settles and the move is dropped.
+    function settleAndMove(
+        uint256 matchId,
+        bytes calldata cleartexts,
+        bytes calldata proof,
+        externalEuint8 dir,
+        bytes calldata inputProof
+    ) external {
+        if (!_settleIfPending(matchId, cleartexts, proof)) return;
+        Match storage m = _quarryTurn(matchId);
+        euint8 d = FHE.fromExternal(dir, inputProof);
+        _stepAndRecord(matchId, m, d);
+        _endQuarryTurn(matchId, m, false);
+    }
+
+    /// @notice The same as settleAndMove, with a dash.
+    function settleAndDash(
+        uint256 matchId,
+        bytes calldata cleartexts,
+        bytes calldata proof,
+        externalEuint8 first,
+        externalEuint8 second,
+        bytes calldata inputProof
+    ) external {
+        if (!_settleIfPending(matchId, cleartexts, proof)) return;
+        Match storage m = _quarryTurn(matchId);
+        if (m.dashesLeft == 0) revert NoDashesLeft();
+        m.dashesLeft -= 1;
+        euint8 a = FHE.fromExternal(first, inputProof);
+        euint8 b = FHE.fromExternal(second, inputProof);
+        _stepAndRecord(matchId, m, a);
+        _stepAndRecord(matchId, m, b);
+        _endQuarryTurn(matchId, m, true);
+    }
+
+    /// @dev Settles the round if it is waiting for its result. Returns whether the match goes on.
+    function _settleIfPending(
+        uint256 matchId,
+        bytes calldata cleartexts,
+        bytes calldata proof
+    ) internal returns (bool) {
+        Match storage m = _matches[matchId];
+        if (m.phase != Phase.Settling) return true; // already settled: just move (or fail the move's own checks)
+        _settle(matchId, m, cleartexts, proof);
+        return m.phase != Phase.Ended;
+    }
+
+    function _settle(uint256 matchId, Match storage m, bytes calldata cleartexts, bytes calldata proof) internal {
         bool cover = _isCoverRound(m.round);
         bytes32[] memory handles = new bytes32[](cover ? 2 : 1);
         handles[0] = FHE.toBytes32(m.caught);

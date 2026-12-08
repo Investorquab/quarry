@@ -8,6 +8,7 @@ import { ShareResult } from "../components/ShareResult";
 import { useAccount, type Account } from "../lib/account";
 import { Board, HOUND_LETTERS } from "../components/Board";
 import { useChase } from "../game/useChase";
+import { aheadOf } from "../game/ahead";
 import { houseAddress } from "../lib/chain";
 import { fetchChases, recordOf } from "../lib/api";
 import { coach, type CoachLine } from "../game/coach";
@@ -228,7 +229,9 @@ function Game({ account }: { account: Account }) {
   }, []);
   const [dashing, setDashing] = useState(false);
   const [planned, setPlanned] = useState<number>();
-  const { m, at, history, trail } = view;
+  const { at, history, trail } = view;
+  // a round the player survived is still settling: let them move on (their move settles it)
+  const m = useMemo(() => view.m && aheadOf(view.m, at), [view.m, at]);
   const busy = view.status.kind === "busy";
   const myTurn = m?.phase === Phase.QuarryTurn && at !== undefined && !busy && view.movedRound !== m.round;
 

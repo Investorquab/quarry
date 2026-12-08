@@ -89,14 +89,15 @@ export function coach({ m, history, at, possible, dashing, planned, friend }: Co
   if (m.round === rounds) {
     return { tone: "act", title: "Last round!", body: "Survive this one and you escape." };
   }
-  if (prev?.cover !== undefined) {
+  // the cover cell may not be public yet: the player can move before last round's result lands
+  if (prev?.cover !== undefined || HEATH.coverRounds.includes(m.round - 1)) {
     return {
       tone: "act",
-      title: "Your cover broke: everyone saw where you were.",
+      title: "Your cover broke: everyone sees where you were.",
       body:
         m.dashesLeft > 0
-          ? `That square is outlined on the map. Get away from it: a Dash moves you two squares (${m.dashesLeft} left).`
-          : "That square is outlined on the map. Get away from it.",
+          ? `The square you ended last round on is public. Get away from it: a Dash moves you two squares (${m.dashesLeft} left).`
+          : "The square you ended last round on is public. Get away from it.",
     };
   }
   if (HEATH.coverRounds.includes(m.round)) {

@@ -3,7 +3,7 @@ import { parseEther } from "ethers";
 import { HEATH, distances, manhattan } from "@quarry/core";
 import { Outcome, Phase, linkHounds, type MatchHistory, type MatchState } from "@quarry/client";
 import { DripLimiter } from "../src/drip.js";
-import { decideTurn } from "../src/house.js";
+import { House, decideTurn, type HouseOptions } from "../src/house.js";
 import { StatsIndexer, leaders, median, type ChaseSummary } from "../src/stats.js";
 import type { Contract, Provider } from "ethers";
 
@@ -180,5 +180,25 @@ describe("decideTurn", () => {
     const before = Math.min(...cells.map((c) => dist[c][56]));
     const after = Math.min(...t.cells.map((c) => dist[c][56]));
     expect(after).toBeLessThan(before);
+  });
+});
+
+describe("House.graceOver", () => {
+  const house = new House({ map: HEATH, settleGraceS: 20 } as unknown as HouseOptions);
+  const m = { id: 7n, round: 3 } as MatchState;
+
+  it("leaves a waiting round to the player for the grace period, counted from first sight", () => {
+    expect(house.graceOver(m, 1_000_000)).toBe(false);
+    expect(house.graceOver(m, 1_019_000)).toBe(false);
+    expect(house.graceOver(m, 1_020_000)).toBe(true);
+  });
+
+  it("starts a new count for each round", () => {
+    expect(house.graceOver({ ...m, round: 4 }, 1_030_000)).toBe(false);
+  });
+
+  it("settles at once with no grace", () => {
+    const eager = new House({ map: HEATH, settleGraceS: 0 } as unknown as HouseOptions);
+    expect(eager.graceOver(m)).toBe(true);
   });
 });

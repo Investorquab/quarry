@@ -22,12 +22,16 @@ import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
+import { settleOutlook } from "./ahead";
 
 /** The chase in progress, remembered per player so a wallet and the guest key never share one. */
 const matchKey = (address: string) => `quarry.match.v1.${address.toLowerCase()}`;
 const POLL_MS = NET.name === "localhost" ? 800 : 2500;
 /** If nobody settles a round for this long, the player's browser settles it (anyone may). */
 const SELF_SETTLE_AFTER_MS = 25_000;
+
+type RoundResult = Awaited<ReturnType<typeof publicDecrypt>>;
+
 const START = [...HEATH.houndStarts] as [number, number, number];
 
 /** Chases started before matches were remembered per player belong to the guest key. */
@@ -66,6 +70,9 @@ export function useChase(account: Account) {
   const decryptorRef = useRef<Decryptor>();
   const clearRef = useRef(new Map<string, number>());
   const settlingSince = useRef<number>();
+  /** The round's public result with its proof, fetched as soon as the round waits for it. */
+  const resultRef = useRef<{ key: string; p: Promise<RoundResult> }>();
+  const settledRef = useRef<string>();
   /** Directions encrypted ahead of time, so a move goes out as soon as the player picks it. */
   const packRef = useRef<Promise<DirPack | undefined>>();
 
@@ -89,7 +96,22 @@ export function useChase(account: Account) {
     };
   });
   const patch = useCallback((p: Partial<ChaseView>) => setView((v) => ({ ...v, ...p })), []);
+  const atRef = useRef<number>();
+  const currentAt = useCallback(() => atRef.current, []);
   const setStatus = useCallback((status: Status) => patch({ status }), [patch]);
+
+  const roundResult = useCallback((m: MatchState) => {
+    const key = `${m.id}:${m.round}`;
+    if (resultRef.current?.key !== key) {
+      const cover = HEATH.coverRounds.includes(m.round);
+      const p = getFhe().then((fhe) => publicDecrypt(fhe, cover ? [m.caught, m.coverPos] : [m.caught]));
+      p.catch(() => {
+        if (resultRef.current?.p === p) resultRef.current = undefined; // fetch again next time
+      });
+      resultRef.current = { key, p };
+    }
+    return resultRef.current.p;
+  }, []);
 
   const decryptor = useCallback(async () => {
     decryptorRef.current ??= new Decryptor(await getFhe(), NET.quarry, walletRef.current.signer);
@@ -125,6 +147,7 @@ export function useChase(account: Account) {
         const pos = last >= 0 ? cells[last + 1] : cells[0];
         sniffs.set(r.round, manhattan(pos, r.houndsAfter[r.sniffer]) <= HEATH.sniffRadius);
       }
+      atRef.current = cells[cells.length - 1];
       patch({
         m,
         history,
@@ -153,7 +176,20 @@ export function useChase(account: Account) {
         if (m.phase !== Phase.Ended) prefetchPack();
         if (m.phase === Phase.Settling) {
           settlingSince.current ??= Date.now();
-          if (Date.now() - settlingSince.current > SELF_SETTLE_AFTER_MS) await settleMyself(m);
+          void roundResult(m).catch(() => undefined); // ready for the next move, which settles this round
+          const outlook = settleOutlook(m, currentAt());
+          const key = `${m.id}:${m.round}`;
+          // a result that ends the chase is shown at once; a stuck round is settled after a while
+          if (
+            settledRef.current !== key &&
+            (outlook === "over" || Date.now() - settlingSince.current > SELF_SETTLE_AFTER_MS)
+          ) {
+            settledRef.current = key;
+            await settleMyself(m).catch((e) => {
+              settledRef.current = undefined;
+              throw e;
+            });
+          }
         } else settlingSince.current = undefined;
       } catch (e) {
         console.warn(e);
@@ -161,8 +197,7 @@ export function useChase(account: Account) {
     };
     const settleMyself = async (m: MatchState) => {
       settlingSince.current = Date.now();
-      const cover = HEATH.coverRounds.includes(m.round);
-      const r = await publicDecrypt(await getFhe(), cover ? [m.caught, m.coverPos] : [m.caught]);
+      const r = await roundResult(m);
       const tx = await contractRef.current.settleRound(
         m.id,
         r.abiEncodedClearValues,
@@ -181,7 +216,7 @@ export function useChase(account: Account) {
     return () => {
       stop = true;
     };
-  }, [view.matchId, refresh, patch, prefetchPack]);
+  }, [view.matchId, refresh, patch, prefetchPack, roundResult, currentAt]);
 
   const ensureGas = useCallback(
     () =>
@@ -255,13 +290,35 @@ export function useChase(account: Account) {
         setStatus({ kind: "busy", text: "Sending it to the contract, which checks it without seeing it…" });
         const c = contractRef.current;
         const fees = await lowFees(provider);
-        const tx =
-          dirs.length > 1
+        const m = view.m;
+        // the last round is still waiting for its result: settle it in the same transaction
+        // (if someone else settles it first, the contract just makes the move)
+        const pending = m?.phase === Phase.Settling ? await roundResult(m) : undefined;
+        const tx = pending
+          ? dirs.length > 1
+            ? await c.settleAndDash(
+                id,
+                pending.abiEncodedClearValues,
+                pending.decryptionProof,
+                enc.handles[0],
+                enc.handles[1],
+                enc.proof,
+                fees,
+              )
+            : await c.settleAndMove(
+                id,
+                pending.abiEncodedClearValues,
+                pending.decryptionProof,
+                enc.handles[0],
+                enc.proof,
+                fees,
+              )
+          : dirs.length > 1
             ? await c.dash(id, enc.handles[0], enc.handles[1], enc.proof, fees)
             : await c.move(id, enc.handles[0], enc.proof, fees);
         await tx.wait();
         // show the new turn before unlocking the controls, so a second click can't land in a finished turn
-        patch({ movedRound: view.m?.round });
+        patch({ movedRound: m && (pending ? m.round + 1 : m.round) });
         setStatus({ kind: "busy", text: "Move confirmed. Updating the board…" });
         await refresh(id).catch(() => undefined);
         setStatus({ kind: "idle" });
@@ -269,7 +326,7 @@ export function useChase(account: Account) {
         setStatus({ kind: "error", text: friendly(e) });
       }
     },
-    [ensureGas, patch, prefetchPack, refresh, setStatus, view.matchId, view.m?.round],
+    [ensureGas, patch, prefetchPack, refresh, roundResult, setStatus, view.matchId, view.m],
   );
 
   const leave = useCallback(() => {

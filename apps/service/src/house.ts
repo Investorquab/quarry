@@ -17,6 +17,8 @@ import {
 
 /** Seconds to wait past a turn deadline before claiming it, so lagging RPC nodes agree it passed. */
 const TIMEOUT_GRACE_S = 30;
+/** Default seconds a round waits for the player to settle it in their next move. */
+export const SETTLE_GRACE_S = 25;
 
 export interface HouseTurn {
   cells: [number, number, number];
@@ -48,6 +50,11 @@ export interface HouseOptions {
   house: string;
   fromBlock: number;
   turnTimeout: number;
+  /**
+   * Seconds a round may wait in Settling before the house settles it. The player's browser settles it
+   * inside their next move (settleAndMove), which saves a block, so the house only steps in if they don't.
+   */
+  settleGraceS?: number;
   log?: (msg: string) => void;
 }
 
@@ -65,6 +72,8 @@ export class House {
   /** (match, round, phase) the house already acted on, so a stale read never makes it act twice. */
   private acted = new Map<string, number>();
   private active = new Set<bigint>();
+  /** When the house first saw each round waiting for its result. */
+  private settlingSeen = new Map<string, number>();
   private scanned = 0n;
   private starts?: [number, number, number];
 
@@ -79,6 +88,7 @@ export class House {
   async tick(): Promise<void> {
     const hour = Date.now() - 60 * 60 * 1000;
     for (const [k, t] of this.acted) if (t < hour) this.acted.delete(k);
+    for (const [k, t] of this.settlingSeen) if (t < hour) this.settlingSeen.delete(k);
     const c = this.o.contract;
     this.starts ??= (await c.getHoundStarts()).map(Number) as [number, number, number];
     const count: bigint = await c.matchCount();
@@ -116,6 +126,7 @@ export class House {
           await this.maybeTimeout(m);
           return false;
         case Phase.Settling:
+          if (!this.graceOver(m)) return false;
           block = await this.settle(m);
           break;
         case Phase.Ended:
@@ -158,6 +169,20 @@ export class House {
       `match ${m.id} round ${m.round}: hounds to ${turn.cells.join(",")} sniff ${turn.sniffer}`,
       this.o.contract.houndTurn(m.id, turn.cells, turn.sniffer, fees),
     );
+  }
+
+  /** Whether the player has had their chance to settle the round inside their next move. */
+  graceOver(m: MatchState, now = Date.now()): boolean {
+    const grace = this.o.settleGraceS ?? SETTLE_GRACE_S;
+    if (grace <= 0) return true;
+    // counted from when the house first saw the round waiting, on its own clock: block times drift
+    // (a local chain runs ahead of the wall clock, Sepolia's lags a little)
+    const key = `${m.id}:${m.round}`;
+    const seen = this.settlingSeen.get(key) ?? now;
+    this.settlingSeen.set(key, seen);
+    if (now - seen < grace * 1000) return false;
+    this.settlingSeen.delete(key);
+    return true;
   }
 
   async settle(m: MatchState) {

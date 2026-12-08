@@ -94,6 +94,32 @@ export class Play {
     return (await tx.wait())!;
   }
 
+  /** Settle the round (if still pending) and move, in one transaction. Pass `r` to reuse a fetched result. */
+  async settleAndMove(dir: number, r?: Decrypted, as = this.ctx.quarry): Promise<ContractTransactionReceipt> {
+    const res = r ?? (await this.decryptRound());
+    const inp = await fhevm.createEncryptedInput(this.ctx.addr, as.address).add8(dir).encrypt();
+    const tx = await this.c
+      .connect(as)
+      .settleAndMove(this.id, res.abiEncodedClearValues, res.decryptionProof, inp.handles[0], inp.inputProof);
+    return (await tx.wait())!;
+  }
+
+  async settleAndDash(a: number, b: number, r?: Decrypted): Promise<ContractTransactionReceipt> {
+    const res = r ?? (await this.decryptRound());
+    const inp = await fhevm.createEncryptedInput(this.ctx.addr, this.ctx.quarry.address).add8(a).add8(b).encrypt();
+    const tx = await this.c
+      .connect(this.ctx.quarry)
+      .settleAndDash(
+        this.id,
+        res.abiEncodedClearValues,
+        res.decryptionProof,
+        inp.handles[0],
+        inp.handles[1],
+        inp.inputProof,
+      );
+    return (await tx.wait())!;
+  }
+
   async hounds(cells: [number, number, number], sniffer = NO_SNIFF, as = this.ctx.house) {
     return (await (await this.c.connect(as).houndTurn(this.id, cells, sniffer)).wait())!;
   }

@@ -40,6 +40,8 @@ describe("coach", () => {
       Array.from({ length: cover }, (_, i) => ({ round: i + 1, txs: [], ...(i + 1 === cover ? { cover: 8 } : {}) })),
     );
     expect(coach({ m: at(cover + 1), history: h, dashing: false }).title).toMatch(/cover broke/);
+    // moving on before the cover round's result is public
+    expect(coach({ m: at(cover + 1), dashing: false }).title).toMatch(/cover broke/);
   });
 
   it("tells the player whether the last sniff smelled them", () => {

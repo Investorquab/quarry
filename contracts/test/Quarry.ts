@@ -504,6 +504,162 @@ describe("Quarry", function () {
     });
   });
 
+  describe("settleAndMove / settleAndDash", function () {
+    it("settles the round and makes the next move in one transaction", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.N);
+      await p.houndsStay();
+      const r = await p.decryptRound();
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.W).encrypt();
+      await expect(
+        ctx.c
+          .connect(ctx.quarry)
+          .settleAndMove(p.id, r.abiEncodedClearValues, r.decryptionProof, inp.handles[0], inp.inputProof),
+      )
+        .to.emit(ctx.c, "RoundSettled")
+        .withArgs(p.id, 1, false)
+        .and.to.emit(ctx.c, "QuarryMoved");
+      const m = await p.state();
+      expect(m.round).to.eq(2);
+      expect(m.phase).to.eq(Phase.HoundTurn);
+      expect(await p.pos()).to.eq(9);
+    });
+
+    it("only moves when someone already settled the round", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.N);
+      await p.houndsStay();
+      const r = await p.decryptRound();
+      await p.settle(); // the house got there first
+      const rc = await p.settleAndMove(Dir.W, r);
+      const names = rc.logs.map((l) => ctx.c.interface.parseLog(l)?.name);
+      expect(names).to.not.include("RoundSettled");
+      expect(names).to.include("QuarryMoved");
+      expect((await p.state()).phase).to.eq(Phase.HoundTurn);
+      expect(await p.pos()).to.eq(9);
+    });
+
+    it("ends the match and drops the move when the Quarry was caught", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await p.hounds([34, 62, 63]);
+      await p.settle();
+      await p.move(Dir.HOLD);
+      await p.hounds([18, 62, 63]);
+      const steps = (await ctx.c.getStepHandles(p.id)).length;
+      const rc = await p.settleAndMove(Dir.N);
+      const names = rc.logs.map((l) => ctx.c.interface.parseLog(l)?.name);
+      expect(names).to.include("MatchEnded");
+      expect(names).to.not.include("QuarryMoved");
+      const m = await p.state();
+      expect(m.phase).to.eq(Phase.Ended);
+      expect(m.outcome).to.eq(Outcome.Caught);
+      expect((await ctx.c.getStepHandles(p.id)).length).to.eq(steps);
+    });
+
+    it("ends the match as an escape after the last round", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      for (let r = 1; r < 8; r++) await p.round(Dir.HOLD);
+      await p.move(Dir.HOLD);
+      await p.houndsStay();
+      const r = await p.decryptRound();
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.N).encrypt();
+      await expect(
+        ctx.c
+          .connect(ctx.quarry)
+          .settleAndMove(p.id, r.abiEncodedClearValues, r.decryptionProof, inp.handles[0], inp.inputProof),
+      )
+        .to.emit(ctx.c, "MatchEnded")
+        .withArgs(p.id, Outcome.Escaped, 8);
+    });
+
+    it("breaks cover on a cover round and moves on", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.round(Dir.N);
+      await p.round(Dir.W);
+      await p.move(Dir.HOLD);
+      await p.houndsStay();
+      const r = await p.decryptRound();
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.HOLD).encrypt();
+      await expect(
+        ctx.c
+          .connect(ctx.quarry)
+          .settleAndMove(p.id, r.abiEncodedClearValues, r.decryptionProof, inp.handles[0], inp.inputProof),
+      )
+        .to.emit(ctx.c, "BrokeCover")
+        .withArgs(p.id, 3, 9);
+      expect((await p.state()).round).to.eq(4);
+    });
+
+    it("settles and dashes, spending a dash", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await p.houndsStay();
+      await p.settleAndDash(Dir.N, Dir.W);
+      const m = await p.state();
+      expect(m.round).to.eq(2);
+      expect(m.dashesLeft).to.eq(1);
+      expect(m.phase).to.eq(Phase.HoundTurn);
+      expect(await p.pos()).to.eq(9);
+    });
+
+    it("refuses a dash with none left, and leaves the round unsettled", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.dash(Dir.HOLD, Dir.HOLD);
+      await p.houndsStay();
+      await p.settleAndDash(Dir.HOLD, Dir.HOLD);
+      await p.houndsStay();
+      await expect(p.settleAndDash(Dir.HOLD, Dir.HOLD)).to.be.revertedWithCustomError(ctx.c, "NoDashesLeft");
+      expect((await p.state()).phase).to.eq(Phase.Settling);
+    });
+
+    it("only the Quarry can use it", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await p.houndsStay();
+      await expect(p.settleAndMove(Dir.N, undefined, ctx.stranger)).to.be.revertedWithCustomError(ctx.c, "NotQuarry");
+      expect((await p.state()).phase).to.eq(Phase.Settling);
+    });
+
+    it("rejects a forged result", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await p.hounds([34, 62, 63]);
+      await p.settle();
+      await p.move(Dir.HOLD);
+      await p.hounds([18, 62, 63]);
+      const r = await p.decryptRound();
+      const forged = { ...r, abiEncodedClearValues: forgeWord(r.abiEncodedClearValues, 0, 0n) };
+      await expect(p.settleAndMove(Dir.N, forged)).to.be.reverted;
+      expect((await p.state()).phase).to.eq(Phase.Settling);
+    });
+
+    it("cannot move before the hounds, or after the match ended", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await expect(
+        p.settleAndMove(Dir.N, { abiEncodedClearValues: "0x", decryptionProof: "0x" } as never),
+      ).to.be.revertedWithCustomError(ctx.c, "WrongPhase");
+      await p.hounds([34, 62, 63]);
+      await p.settle();
+      await p.move(Dir.HOLD);
+      await p.hounds([18, 62, 63]);
+      const r = await p.decryptRound();
+      await p.settle();
+      await expect(p.settleAndMove(Dir.N, r)).to.be.revertedWithCustomError(ctx.c, "WrongPhase");
+    });
+  });
+
   // ------------------------------------------------------------ timeouts
 
   describe("claimTimeout", function () {
