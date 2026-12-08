@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { HEATH } from "@quarry/core";
+import { Link, useLocation } from "react-router-dom";
+import { HEATH, HOUNDS } from "@quarry/core";
 import { Outcome, readHistory, readMatch, type MatchHistory } from "@quarry/client";
 import { Board } from "../components/Board";
 import { FindQuarry } from "../components/FindQuarry";
@@ -8,7 +8,8 @@ import { TxLink } from "../components/TxLink";
 import { fetchChases, fetchStats, type Stats } from "../lib/api";
 import { readOnlyQuarry } from "../lib/chain";
 import { NET } from "../lib/env";
-import { HIDDEN, LINKS } from "../lib/facts";
+import { CONTRACT_TESTS, HIDDEN, LINKS, REPO } from "../lib/facts";
+import { HoundBadge, houndName } from "../components/Hound";
 
 const START = [...HEATH.houndStarts] as [number, number, number];
 const STEP_MS = 600;
@@ -111,7 +112,7 @@ const STEPS: { title: string; text: string; board: Parameters<typeof Board>[0] }
   },
   {
     title: "2. The hounds move and sniff",
-    text: "The hounds move in the open. One sniffs, and only the hounds learn the answer: are you within two cells?",
+    text: "The hounds move in the open. One sniffs, and only the hounds learn the answer: are you within two squares?",
     board: { map: HEATH, hounds: [19, 12, 37], sniff: { hound: 1, cell: 12 } },
   },
   {
@@ -121,7 +122,81 @@ const STEPS: { title: string; text: string; board: Parameters<typeof Board>[0] }
   },
 ];
 
+/** The contract's settings, read live so the page can't drift from what is deployed. */
+function useSettings() {
+  const [s, setS] = useState<{ rounds: number; timeout: number; house: string }>();
+  useEffect(() => {
+    Promise.all([readOnlyQuarry.rounds(), readOnlyQuarry.turnTimeout(), readOnlyQuarry.house()]).then(
+      ([rounds, timeout, house]) => setS({ rounds: Number(rounds), timeout: Number(timeout), house }),
+      () => undefined,
+    );
+  }, []);
+  return s;
+}
+
+const RULES: [string, string][] = [
+  ["The map", "Heath: 8 by 8 squares, with thickets and cliffs you can't cross."],
+  ["Your den", "You start in one of four dens near the edges. The contract picks which, with encrypted randomness."],
+  ["Your turn", "Step north, south, west or east, or hold. You can't step onto a wall or a hound."],
+  ["Dash", "Twice a chase, take two secret steps in one turn. Everyone sees that you dashed, not where."],
+  ["The hounds", "They move in the open, up to two squares each. One may sniff: are you within two squares?"],
+  ["Cover", "At the end of rounds 3 and 6 your square is shown to everyone, once."],
+  ["The end", "A hound lands on you and you're caught. Survive 8 rounds and you escape."],
+];
+
+const TESTS: [string, string][] = [
+  ["Moves", "every direction, map edges, stepping onto a hound, the same FHE cost whether the move is legal or not"],
+  ["Dashes", "two secret steps, announced but not located, at most two a chase"],
+  ["Hounds", "at most two steps through open cells, no walls, no cutting corners, sniffs answered privately"],
+  ["Settling", "the caught bit and cover cells need a valid KMS proof; forged results are rejected"],
+  [
+    "Settle and move",
+    "the result rides in the next move; if someone settled first it only moves; a catch drops the move",
+  ],
+  ["Timeouts", "a side that stalls loses; nobody can be stalled out while a round is settling"],
+  ["Route check", "the published route matches the plaintext rules, can't be forged, is published once"],
+  ["Parity", "a whole chase on the real map gives the same result as the plaintext rules in @quarry/core"],
+];
+
+const FHE_OPS: { op: string; what: string }[] = [
+  {
+    op: "FHE.randEuint8",
+    what: "draws your den from the four, encrypted, so only you know it until the chase ends",
+  },
+  { op: "FHE.fromExternal", what: "takes your encrypted move from the browser, with a proof you made the ciphertext" },
+  {
+    op: "FHE.select · eq · and · shr",
+    what: "works out your next square under encryption; walls and hounds hold you in place",
+  },
+  { op: "FHE.allow", what: "lets only you read your square, and only the hounds read a sniff" },
+  {
+    op: "FHE.makePubliclyDecryptable",
+    what: "marks the one public bit a round (caught or not), the cover squares and, at the end, the route",
+  },
+  {
+    op: "FHE.checkSignatures",
+    what: "accepts a decrypted result only with the Zama KMS signatures over exactly those values",
+  },
+];
+
+/** Scroll to the section in the address (/#fair), including when the page is opened from a link. */
+function useHashScroll() {
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!hash) return;
+    const t = setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth" }), 50);
+    return () => clearTimeout(t);
+  }, [hash]);
+}
+
 export function Landing() {
+  useHashScroll();
+  const settings = useSettings();
+  const [stats, setStats] = useState<Stats | null>();
+  useEffect(() => {
+    fetchStats().then(setStats);
+  }, []);
+
   return (
     <main className="landing">
       <section className="hero">
@@ -135,7 +210,7 @@ export function Landing() {
             <Link className="primary" to="/play">
               Play now
             </Link>
-            <Link to="/fair">How it&apos;s fair</Link>
+            <a href="#fair">How it&apos;s fair</a>
           </div>
           <p className="fine">No wallet needed. A guest key is made in this browser and given free test gas.</p>
         </div>
@@ -144,7 +219,7 @@ export function Landing() {
 
       <ProofStrip />
 
-      <section>
+      <section id="how">
         <h2>How a round works</h2>
         <div className="steps3">
           {STEPS.map((s) => (
@@ -157,29 +232,188 @@ export function Landing() {
             </div>
           ))}
         </div>
-        <p className="fine">Illustrations. After rounds 3 and 6 you break cover; survive round 8 to get away.</p>
+        <p className="fine">Illustrations, drawn with the real map and the real board.</p>
+        <h3>The rules</h3>
+        <table className="hidden-table rules">
+          <tbody>
+            {RULES.map(([k, v]) => (
+              <tr key={k}>
+                <th scope="row">{k}</th>
+                <td>{v}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
 
-      <section>
-        <h2>What stays hidden</h2>
-        <HiddenTable />
-      </section>
-
-      <section className="find-section">
-        <h2>Try to find the Quarry</h2>
-        <p>
-          Ask for a player&apos;s hidden cell yourself. A fresh key signs a real decryption request and sends it to the
-          relayer, which checks the contract&apos;s access list.
+      <section id="hounds">
+        <h2>The Royal Hunt</h2>
+        <p className="sub">
+          Three hounds, each with its own way of hunting. They play only on what any hound player could know: where they
+          stand, the squares shown when your cover broke, and their own sniffs. Or send a friend a link and let them
+          hunt you instead, just as blind.
         </p>
-        <FindQuarry />
+        <div className="court">
+          {HOUNDS.map((h, i) => (
+            <div key={h.name} className="court-card">
+              <HoundBadge i={i} size={72} />
+              <h3>{houndName(i, true)}</h3>
+              <p>{h.habit}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section id="fair" className="prose">
+        <h2>How it&apos;s fair</h2>
+        <p className="lede">
+          Your position lives on chain, encrypted with Zama&apos;s FHE. The contract does the game&apos;s maths on it
+          without decrypting it, and its access list decides who may ever read it.
+        </p>
+
+        <h3>Who sees what</h3>
+        <HiddenTable />
+
+        <h3>How each round is checked</h3>
+        <ol>
+          <li>
+            <strong>Your move</strong> is encrypted in your browser, with a proof that you made the ciphertext yourself.
+            The contract works out your new square under encryption. A move into a wall, off the map or onto a hound
+            leaves you where you are, and runs the same encrypted operations as a legal move, so nobody can tell which
+            happened.
+          </li>
+          <li>
+            <strong>The hounds</strong> move in the open, and the contract rejects an illegal hound move outright. If
+            one sniffs, the answer (are you within two squares?) is encrypted to the hounds only.
+          </li>
+          <li>
+            <strong>The result</strong> of the round, caught or not, is the only thing decrypted. Zama&apos;s key
+            management network decrypts it and signs the answer, and the contract checks the signatures before it
+            accepts it. Your next move carries that proof, so the round settles in the same transaction. After rounds 3
+            and 6 your square is revealed the same way.
+          </li>
+          <li>
+            <strong>At the end</strong> your den and every step are decrypted with one proof, and the contract replays
+            the whole route: each step a hold, or one step to an open square no hound stood on. Every chase&apos;s
+            replay shows that check.
+          </li>
+        </ol>
+
+        <div className="two-col">
+          <div>
+            <h3>What you have to trust</h3>
+            <ul>
+              <li>
+                Zama&apos;s FHE and its key management network, to keep secrets secret and sign only true answers.
+              </li>
+              <li>The contract, whose source is public.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>What you don&apos;t</h3>
+            <ul>
+              <li>
+                <strong>Our server.</strong> It plays the house hounds
+                {settings ? (
+                  <>
+                    {" "}
+                    from <code>{settings.house.slice(0, 10)}…</code>
+                  </>
+                ) : null}{" "}
+                and can only read what a human hound player could: the sniff answers. It can&apos;t read your square,
+                and it can&apos;t make up a result, because the contract needs the network&apos;s signatures.
+              </li>
+              <li>
+                <strong>Either side stalling.</strong> If the side to move waits more than{" "}
+                {settings ? `${Math.round(settings.timeout / 60)} minutes` : "the timeout"}, anyone can end the chase
+                against it.
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="find-section">
+          <h3>Try to find the Quarry</h3>
+          <p>
+            The access list in action. A fresh key signs a real request to decrypt a live player&apos;s square and sends
+            it to Zama&apos;s relayer, which checks the contract&apos;s access list.
+          </p>
+          <FindQuarry />
+        </div>
+
+        <h3>The tests</h3>
+        <p>
+          {CONTRACT_TESTS} contract tests, run against Zama&apos;s FHE mock.{" "}
+          <a href={`${REPO}/tree/main/contracts/test`} target="_blank" rel="noreferrer">
+            Read them
+          </a>
+          .
+        </p>
+        <table className="hidden-table">
+          <tbody>
+            {TESTS.map(([k, v]) => (
+              <tr key={k}>
+                <th scope="row">{k}</th>
+                <td>{v}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <h3>Live numbers</h3>
+        {stats ? (
+          <p>
+            {stats.chases} {stats.chases === 1 ? "chase" : "chases"}, {stats.movesChecked} secret steps checked,{" "}
+            {stats.proofsVerified} decryption proofs verified, {stats.routesVerified}{" "}
+            {stats.routesVerified === 1 ? "route" : "routes"} replayed ({stats.routeMismatches} with an illegal step).
+            The median round, from your move to its result, takes{" "}
+            {stats.medianRoundSeconds ? `${Math.round(stats.medianRoundSeconds)} seconds` : "–"} on {NET.name}.
+          </p>
+        ) : (
+          <p className="fine">{stats === null ? "The live numbers are unavailable right now." : "Loading…"}</p>
+        )}
+      </section>
+
+      <section id="fhe">
+        <h2>Under the hood</h2>
+        <p className="sub">
+          FHE does the game logic here, not just the storage. These are the operations in{" "}
+          <a href={`${REPO}/blob/main/contracts/contracts/Quarry.sol`} target="_blank" rel="noreferrer">
+            Quarry.sol
+          </a>{" "}
+          and what each one is for.
+        </p>
+        <div className="table-wrap">
+          <table className="hidden-table ops">
+            <tbody>
+              {FHE_OPS.map((o) => (
+                <tr key={o.op}>
+                  <th scope="row">
+                    <code>{o.op}</code>
+                  </th>
+                  <td>{o.what}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section>
-        <h2>For judges</h2>
-        <ul className="links">
+        <h2>Limits</h2>
+        <ul>
+          <li>Testnet only. The contract has been reviewed by us, not audited by a third party.</li>
+          <li>The house hounds are bots run by our server. They only ever see what any hound player would.</li>
           <li>
-            <Link to="/play">Play a chase</Link>: no wallet needed.
+            Each round waits for a {NET.name} block and Zama&apos;s relayer, so it takes seconds, not milliseconds.
           </li>
+          <li>If our server is down, the house hounds time out and the chase ends.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Links</h2>
+        <ul className="links">
           {LINKS.map((l) => (
             <li key={l.href}>
               <a href={l.href} target="_blank" rel="noreferrer">
@@ -188,19 +422,15 @@ export function Landing() {
               {l.note ? `: ${l.note}` : ""}
             </li>
           ))}
-          <li>
-            <Link to="/fair">How it&apos;s fair</Link>: the trust model, the tests and the limits.
-          </li>
         </ul>
       </section>
 
-      <section>
-        <h2>Limits</h2>
-        <ul>
-          <li>Testnet only. The contract has not been audited by a third party.</li>
-          <li>The hounds are bots run by our server. They only ever see what any hound player would.</li>
-          <li>Each round waits for Sepolia blocks and Zama&apos;s relayer, so a round takes tens of seconds.</li>
-        </ul>
+      <section className="final-cta">
+        <h2>Ready to hide?</h2>
+        <Link className="primary" to="/play">
+          Play now
+        </Link>
+        <p className="fine">No wallet, no sign-up. A chase takes a few minutes.</p>
       </section>
     </main>
   );

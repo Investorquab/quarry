@@ -1,86 +1,247 @@
 # Quarry
 
-A hide-and-seek chase where the hider's position is encrypted on chain with [Zama FHE](https://docs.zama.ai/protocol).
+**Hide on the map. Prove you were never cheated.**
 
-You are the Quarry, hiding on a small map. Three hounds hunt you in the open. Every move you make is
-encrypted. The contract checks it is legal without ever seeing it, and nobody (not the hounds, not
-the house, not someone reading the chain) learns where you are until the chase ends. Then your whole
-route is published with a decryption proof, and the contract re-checks every step.
+A hide-and-seek chase on Sepolia where the hider's position is encrypted with
+[Zama FHE](https://docs.zama.ai/protocol). Nobody (not the hounds, not our server, not anyone
+reading the chain) can see where you are. The contract still checks every move you make. When the
+chase ends, your whole route is published with a decryption proof and re-checked on chain.
 
-- **Play:** [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: you get a funded guest key. You can also use your own wallet.
-- **Contract (Sepolia):** [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)
-- **Source:** [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol)
+[![check](https://github.com/Investorquab/quarry/actions/workflows/check.yml/badge.svg)](https://github.com/Investorquab/quarry/actions/workflows/check.yml)
+![license](https://img.shields.io/badge/license-MIT-blue)
+![network](https://img.shields.io/badge/network-Sepolia-purple)
+
+|                        |                                                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Play**               | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet |
+| **Contract (Sepolia)** | [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)                  |
+| **Source**             | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol)                                                                               |
+| **Tests**              | 71 contract tests on the FHEVM mock, 60 unit tests, run on every push                                                                            |
+
+![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
+
+## Contents
+
+- [Why this needs FHE](#why-this-needs-fhe)
+- [How a chase goes](#how-a-chase-goes)
+- [The Royal Hunt](#the-royal-hunt)
+- [What is hidden from whom](#what-is-hidden-from-whom)
+- [How FHE is used](#how-fhe-is-used)
+- [Architecture](#architecture)
+- [Trust model and audit](#trust-model-and-audit)
+- [Tests](#tests)
+- [Judge guide: five minutes](#judge-guide-five-minutes)
+- [Run it locally](#run-it-locally)
+- [Deploy](#deploy)
+- [Limits](#limits)
+
+## Why this needs FHE
+
+Hide-and-seek is impossible on a public blockchain: every value in a contract's storage is readable,
+so the hider's position would be visible to anyone. The usual workarounds give something up:
+
+- **Commit-reveal** hides the position, but then nobody can check a move until the end, so a cheater
+  only gets caught after the game.
+- **A trusted server** keeps the secret and checks the moves, but then you have to trust the server.
+
+With FHE the contract computes on the encrypted position directly. It checks each move against walls,
+edges and hounds while the move is happening, tells the hounds only what the rules let them know, and
+reveals one bit per round with a proof. The secret never leaves encryption until the rules say so.
 
 ## How a chase goes
 
-- The map ("Heath") is 8×8 with walls. The contract draws your starting den from four, using
-  encrypted on-chain randomness (`FHE.randEuint8`). Only you can decrypt it.
-- Each round you move one square (north, south, west or east) or hold. The move is encrypted in your
-  browser. Twice per chase you can **dash**: two secret steps in one turn. The dash itself is public;
-  where it went is not.
-- Then the hounds move, in the open, up to two squares each. One of them may **sniff**: the contract
-  answers "within two squares of me or not", sealed so that only the hounds can read it.
-- The contract then computes one public bit: did a hound land on you? It is decrypted with a KMS
-  proof that the contract checks.
-- At the end of rounds 3 and 6 your **cover breaks**: your square at that moment becomes public, with
-  a proof.
-- Survive 8 rounds and you escape. A hound on your square catches you.
-- When the chase ends, the den and every step are publicly decrypted. `publishRoute` checks the
-  proof and then each step in the clear: adjacent, not a wall, not a square a hound stood on that
-  round.
+![A round: you move in secret, the hounds move and sniff, one bit is revealed](docs/screenshots/round.png)
 
-The hounds are run by a "house" service, three bots with different styles. They play only on public
-facts and their own sniff answers. Or **challenge a friend**: send a link, and your friend plays the
-hounds from their own browser, with the same blindness.
+| Rule           | What happens                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **The map**    | Heath: 8×8 squares, with thickets and cliffs you can't cross.                                                             |
+| **Your den**   | You start in one of four dens. The contract picks which with encrypted randomness. Only you can decrypt it.               |
+| **Your turn**  | Step north, south, west or east, or hold. The move is encrypted in your browser.                                          |
+| **Dash**       | Twice a chase, take two secret steps in one turn. Everyone sees that you dashed, not where.                               |
+| **The hounds** | They move in the open, up to two squares each. One may **sniff**: are you within two squares? Only they learn the answer. |
+| **Each round** | One public bit: did a hound land on you? Decrypted with a KMS proof the contract checks.                                  |
+| **Cover**      | At the end of rounds 3 and 6 your square is shown to everyone, once.                                                      |
+| **The end**    | A hound lands on you and you're caught. Survive 8 rounds and you escape.                                                  |
+
+When the chase ends, the den and every step are publicly decrypted with one proof. `publishRoute`
+checks the proof, then replays the route in the clear: each step a hold, or one step to an open square
+that no hound stood on that round. Every chase has a replay page that draws the route and shows the
+check.
+
+![The replay of a finished chase: every step ticked as checked on chain](docs/screenshots/replay.png)
+
+## The Royal Hunt
+
+![The Baron, the Duchess and the Warden](docs/screenshots/hounds.png)
+
+The house hounds are three bots, each with its own way of hunting. They are written in
+[`packages/core/src/hounds.ts`](packages/core/src/hounds.ts):
+
+- **The Baron** (crown) charges at your freshest scent. Easy to bait, hard to shake.
+- **The Duchess** (tiara) cuts off the far corner of wherever you might be.
+- **The Warden** (lantern) holds the gap between the others, and listens.
+
+They play only on what any hound player could know: where they stand, the squares shown when your
+cover broke, and their own sniff answers. Or **challenge a friend**: send a link, and your friend plays
+the hounds from their own browser, just as blind. Friend chases rank the hunter on the leaderboard;
+only chases against the house rank the hider, so an easy friend can't be used to farm escapes.
 
 ## What is hidden from whom
 
-|                                  | You                 | The hounds | Anyone else       | After the chase                            |
-| -------------------------------- | ------------------- | ---------- | ----------------- | ------------------------------------------ |
-| Your square each round           | yes                 | no         | no                | public: the route is published and checked |
-| Your starting den                | yes                 | no         | no                | public                                     |
-| A sniff's answer                 | you can work it out | yes        | no                | stays sealed                               |
-| Caught or not, each round        | yes                 | yes        | yes, with a proof | public                                     |
-| Your square after rounds 3 and 6 | yes                 | yes        | yes, with a proof | public                                     |
-| Where the hounds are             | yes                 | yes        | yes               | public                                     |
+![Who sees what](docs/screenshots/who-sees-what.png)
 
-The site's "How it's fair" page shows this live. It also has a **Try to find the Quarry** button,
-which asks the Zama relayer to decrypt a live chase's position with a stranger's key. The relayer
-refuses, because the contract's access list doesn't allow that key.
+The access list in [`Quarry.sol`](contracts/contracts/Quarry.sol) (`FHE.allow` and
+`FHE.makePubliclyDecryptable`) enforces this table, not the website. The site's **Try to find the
+Quarry** button proves it live: a fresh key signs a real request to decrypt a playing chase's position
+and sends it to Zama's relayer, which refuses it because the contract never allowed that key.
 
 ## How FHE is used
 
-All in [`Quarry.sol`](contracts/contracts/Quarry.sol), on `@fhevm/solidity` 0.11:
+All of the game logic below runs in [`Quarry.sol`](contracts/contracts/Quarry.sol), on
+`@fhevm/solidity` 0.11.
 
-- **Secret moves, checked blind.** `_step` takes the encrypted position and direction and computes
-  the next cell with `FHE.select`. Edges, walls (an encrypted bit lookup into the wall mask) and
-  hound squares are all refused in secret: an illegal move just holds, and nobody learns that it did.
-  It runs the same operations whatever the direction, so the gas cost reveals nothing (tested: the
-  HCU per move is identical for every direction).
-- **Private answers.** A sniff is an `ebool` (`_within`: Manhattan distance on encrypted
-  coordinates), shared with `FHE.allow` to the hounds only.
-- **Public results with proofs.** "Caught" and the cover cells are marked
-  `FHE.makePubliclyDecryptable`. Anyone fetches the decryption from the relayer and submits it;
-  `FHE.checkSignatures` rejects anything the KMS didn't sign.
-- **Faster rounds.** `settleAndMove` / `settleAndDash` settle the last round and make the next secret
-  move in one transaction. Your browser already knows whether you were caught (it knows your square),
-  so you can move as soon as the hounds land.
-- **A provable ending.** The whole route is decrypted with one proof and re-checked step by step on
-  chain, so a finished chase can be replayed and trusted.
+| Operation                                     | What it does in Quarry                                                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `FHE.randEuint8`                              | draws the den from four, encrypted, so only the player knows it until the chase ends               |
+| `FHE.fromExternal`                            | takes the encrypted move from the browser, with a proof the player made the ciphertext             |
+| `FHE.select`, `eq`, `and`, `shr`, `shl`, `or` | work out the next square under encryption; walls, edges and hounds hold the player in place        |
+| `FHE.le` on encrypted distances               | answers a sniff: is the hider within two squares of this hound?                                    |
+| `FHE.allow`                                   | lets only the player read their square, and only the hounds read a sniff                           |
+| `FHE.makePubliclyDecryptable`                 | marks the one public bit a round, the cover squares, and at the end the den and route              |
+| `FHE.checkSignatures`                         | accepts a decrypted result only with the Zama KMS signatures over exactly those handles and values |
 
-## Repository
+**A secret move, checked blind.** The next square is computed with `FHE.select`, and the same
+operations run whatever the direction, legal or not. A test checks that every direction costs the same
+HCU, so neither the result nor the gas cost reveals where you went:
 
-```
-contracts/         Quarry.sol, Hardhat tests on the FHEVM mock, deploy script
-packages/core      the game rules in plain TypeScript: map, moves, hound AI, trail, route check
-packages/client    contract ABI, reads, encryption and decryption helpers (relayer SDK)
-apps/service       the house: hounds' turns, settling, route publishing, gas drip, stats API
-apps/web           the game (React + Vite)
-deploy/            systemd unit, Caddyfile and the deploy guide
+```solidity
+euint8 cand = FHE.or(FHE.shl(ny, 3), nx);
+euint64 wallBit = FHE.and(FHE.shr(FHE.asEuint64(walls), cand), 1);
+ebool blocked = FHE.ne(wallBit, 0);
+ebool onHound = FHE.or(FHE.or(FHE.eq(cand, hounds[0]), FHE.eq(cand, hounds[1])), FHE.eq(cand, hounds[2]));
+return FHE.select(FHE.or(blocked, onHound), p, cand);
 ```
 
-`packages/core` and the contract implement the same rules. A test plays a whole chase on both and
+**One public bit per round.** After the hounds move, the contract computes "caught" on the encrypted
+position and marks only that bit as publicly decryptable:
+
+```solidity
+ebool caught = FHE.or(FHE.or(FHE.eq(m.pos, cells[0]), FHE.eq(m.pos, cells[1])), FHE.eq(m.pos, cells[2]));
+FHE.allowThis(caught);
+FHE.makePubliclyDecryptable(caught);
+```
+
+**Faster rounds.** Anyone can settle a round by submitting the decrypted bit with its proof. The
+player's browser already knows whether they were caught (it knows their square), so as soon as the
+hounds land it lets them move. `settleAndMove` / `settleAndDash` then settle the last round and make
+the next secret move in one transaction. That saves a block per round, and it handles the race with
+the house: if the round was already settled, it only moves.
+
+**A provable ending.** `publishRoute` checks one KMS proof over the den and every step, then re-checks
+each step in the clear against the hounds' squares of that round. A finished chase can be replayed and
+trusted, though nobody saw it live.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    W[Web app<br/>React + Vite]
+    SDK[Zama relayer SDK<br/>encrypt, userDecrypt]
+  end
+  subgraph Sepolia
+    Q[Quarry.sol<br/>FHEVM]
+  end
+  R[Zama relayer<br/>and KMS]
+  S[House service<br/>Node]
+  W --> SDK
+  SDK -- encrypted move + proof --> Q
+  W -- settleAndMove, publicDecrypt proof --> Q
+  SDK <-->|decrypt own square| R
+  S -- hounds' turn, settle, publishRoute --> Q
+  S <-->|sniff answers, public results| R
+  S -- free test gas, stats API --> W
+```
+
+One round, against the house hounds:
+
+```mermaid
+sequenceDiagram
+  participant P as Player's browser
+  participant Q as Quarry.sol
+  participant H as House hounds
+  participant K as Relayer / KMS
+  P->>Q: move(encrypted direction)
+  Q-->>Q: next square under FHE
+  H->>Q: houndTurn(cells, sniffer)
+  Q-->>Q: caught = pos == a hound (encrypted)
+  P->>K: publicDecrypt(caught)
+  K-->>P: cleartext + signatures
+  P->>Q: settleAndMove(result, proof, next encrypted move)
+  Q-->>Q: checkSignatures, next round
+```
+
+| Package                              | What it is                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| [`contracts`](contracts)             | `Quarry.sol`, Hardhat tests on the FHEVM mock, deploy script                          |
+| [`packages/core`](packages/core)     | the rules in plain TypeScript: map, moves, the hounds' AI, the trail, the route check |
+| [`packages/client`](packages/client) | contract ABI and reads, encryption and decryption helpers around the relayer SDK      |
+| [`apps/service`](apps/service)       | the house: hounds' turns, settling, route publishing, the gas drip, the stats API     |
+| [`apps/web`](apps/web)               | the game                                                                              |
+| [`deploy`](deploy)                   | systemd unit, Caddyfile and the deploy guide                                          |
+
+`packages/core` and the contract implement the same rules, and a test plays a whole chase on both and
 checks that they agree.
+
+## Trust model and audit
+
+**You have to trust** Zama's FHE and its key management network, to keep secrets secret and sign only
+true answers, and the contract, whose source is here.
+
+**You don't have to trust our server.** It plays the house hounds and can read only what a human
+hound player could: the sniff answers. It can't read your square, and it can't invent a result,
+because the contract needs the KMS signatures. If either side stalls past the 15-minute turn timeout,
+anyone can end the chase against it.
+
+We reviewed the contract, the service and the web app before submission. Fixes from that review:
+
+- the gas drip keeps a reserve so it can never drain the hounds' key;
+- the per-network drip limit reads the client IP from our own proxy;
+- the leaderboard ranks hiders on house chases only.
+
+The contract has not been audited by a third party.
+
+## Tests
+
+```bash
+pnpm check   # build, lint, typecheck and every test; runs in CI on every push
+```
+
+- **71 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
+  - moves: every direction, edges, walls, stepping onto a hound;
+  - equal HCU cost for every direction, legal or not;
+  - dashes;
+  - hound moves: reach, walls, corners;
+  - sniff privacy: only the hounds can decrypt;
+  - den privacy: hidden from hounds and strangers;
+  - forged results and forged cover squares are rejected;
+  - settle-and-move: the race with the house, a catch drops the move, the last round;
+  - timeouts;
+  - route publishing: forged, twice, after a timeout;
+  - a whole chase agrees with `@quarry/core`.
+- **60 unit tests** (Vitest):
+  - the rules and the hounds' AI;
+  - client helpers;
+  - the service: drip limits and reserve, leaderboard, settle grace, the house's moves;
+  - the web app: the coach, error messages, the result card.
+
+## Judge guide: five minutes
+
+1. Open the [live game](https://quarry.185.7.81.139.sslip.io) and press **Play now**, then **Start a chase**. No wallet is needed.
+2. Make a few moves. Watch the coach: your move is checked in secret, the hounds move, one bit comes back with a proof.
+3. Finish the chase (or get caught). The route draws itself, and the contract's check is linked.
+4. On the landing page, open **How it's fair** and press **Try to find the Quarry**: the relayer refuses a stranger's key.
+5. Read [`Quarry.sol`](contracts/contracts/Quarry.sol) and the [tests](contracts/test).
 
 ## Run it locally
 
@@ -88,30 +249,40 @@ Needs Node 22 and pnpm 10.
 
 ```bash
 pnpm install
-pnpm check            # build, lint, typecheck and every test
+pnpm check
 ```
 
-A local chain with the FHE mock, the house service and the site:
+A local chain with the FHE mock, the house service and the site, each in its own terminal:
 
 ```bash
-cd contracts && npx hardhat node                                   # terminal 1
-cd contracts && npx hardhat deploy --network localhost             # terminal 2
-cd apps/service && CHAIN=localhost pnpm dev                        # terminal 3
-cd apps/web && VITE_CHAIN=localhost VITE_API=http://127.0.0.1:8787 pnpm dev
+cd contracts && npx hardhat node
 ```
 
-## Tests
+```bash
+cd contracts && npx hardhat deploy --network localhost
+```
 
-- **Contract:** 71 tests on the FHEVM mock (`pnpm --filter @quarry/contracts test`). They cover
-  moves, walls, dashes, sniff privacy, forged proofs, cover rounds, timeouts, the settle-and-move race,
-  route publishing, and parity with `@quarry/core`.
-- **Rules, client, service and web:** 60 unit tests (Vitest).
+```bash
+cd apps/service && CHAIN=localhost pnpm dev
+```
+
+```bash
+cd apps/web && VITE_CHAIN=localhost VITE_API=http://127.0.0.1:8787 pnpm dev
+```
 
 ## Deploy
 
 See [`deploy/README.md`](deploy/README.md). The service needs a house key (`HOUSE_PRIVATE_KEY`),
 which signs the hounds' turns and funds guest players. The contract's owner makes it the house.
+Settings are listed in [`apps/service/.env.example`](apps/service/.env.example).
+
+## Limits
+
+- Testnet only.
+- Each round waits for a Sepolia block and Zama's relayer, so a round takes seconds, not milliseconds.
+- The house hounds run on our server; if it is down, they time out and the chase ends.
+- One map for now.
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { HEATH, HOUNDS, distances, isLegalHoundMove, label, openCells, planHoundTurn } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, readMatch, type MatchState } from "@quarry/client";
-import { Board, HOUND_LETTERS } from "../components/Board";
+import { Board } from "../components/Board";
 import { useAccount, type Account } from "../lib/account";
 import { readOnlyQuarry } from "../lib/chain";
 import { myHunts, useHunt } from "../game/useHunt";
 import type { CoachLine } from "../game/coach";
+import { HoundBadge, houndName } from "../components/Hound";
 
 const OPEN = openCells(HEATH);
 const DIST = distances(HEATH);
@@ -218,9 +219,9 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
               onClick={() => setSel(i)}
               disabled={!myTurn}
             >
-              <span className="hl">{HOUND_LETTERS[i]}</span>
+              <HoundBadge i={i} size={30} />
               <span>
-                <strong>{h.name}</strong>{" "}
+                <strong>{houndName(i, true)}</strong>{" "}
                 {plan[i] === m.houndCells[i] ? `stays at ${label(plan[i])}` : `to ${label(plan[i])}`}
               </span>
             </button>
@@ -239,7 +240,7 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
                     disabled={!myTurn}
                     onChange={() => setSniffer(i)}
                   />{" "}
-                  {h.name}
+                  {houndName(i, true)}
                 </label>
               ))}
               <label>
@@ -273,7 +274,7 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
           <ul className="sniffs">
             {[...sniffs.entries()].map(([round, near]) => {
               const r = history?.rounds[round - 1];
-              const who = r?.sniffer !== undefined && r.sniffer !== NO_SNIFF ? HOUNDS[r.sniffer].name : "A hound";
+              const who = r?.sniffer !== undefined && r.sniffer !== NO_SNIFF ? houndName(r.sniffer, true) : "A hound";
               return (
                 <li key={round}>
                   Round {round}: {who} {near ? <strong className="bad">smelled them</strong> : "smelled nothing"}{" "}

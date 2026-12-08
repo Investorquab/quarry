@@ -261,15 +261,39 @@ aside h2:first-child {
 .hound {
   transition: transform 0.45s ease;
 }
-.hound circle {
+/* the Royal Hunt: the Baron (crown), the Duchess (tiara), the Warden (lantern) */
+.hound circle,
+.hound-badge > circle {
   fill: var(--ink);
+  stroke: #fff;
+  stroke-width: 2;
 }
-.hound text {
-  fill: #fff;
-  font:
-    800 15px Archivo,
-    sans-serif;
-  text-anchor: middle;
+.h0 > circle {
+  fill: #8a1c2b;
+}
+.h1 > circle {
+  fill: #4e2a84;
+}
+.h2 > circle {
+  fill: #1f5a40;
+}
+.emblem path,
+.emblem rect,
+.emblem circle {
+  fill: #f2c94c;
+  stroke: none;
+}
+.emblem .band {
+  fill: none;
+  stroke: #f2c94c;
+  stroke-width: 2.4;
+}
+.emblem .glow {
+  fill: #ffe9a3;
+}
+.hound-badge {
+  flex: none;
+  display: block;
 }
 .legend {
   display: flex;
@@ -979,4 +1003,65 @@ tr.me td {
   padding: 6px 12px;
   font-family: var(--narrow);
   font-weight: 600;
+}
+
+/* the landing page: one long page */
+.landing-top .play-now {
+  margin-left: auto;
+  font-family: var(--narrow);
+  font-weight: 700;
+  text-decoration: none;
+}
+.landing section[id] {
+  scroll-margin-top: 16px;
+}
+.landing > section {
+  margin-top: 56px;
+}
+.landing .rules th,
+.landing .ops th {
+  white-space: nowrap;
+  vertical-align: top;
+}
+.court {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  margin-top: 20px;
+}
+.court-card {
+  border: 2px solid var(--ink);
+  padding: 22px 20px 18px;
+  background: #fff;
+}
+.court-card h3 {
+  margin: 14px 0 6px;
+  font-size: 22px;
+}
+.court-card p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+}
+.final-cta {
+  text-align: center;
+  border-top: 2px solid var(--ink);
+  padding-top: 40px;
+}
+.final-cta .primary {
+  font-size: 20px;
+}
+@media (max-width: 760px) {
+  .court,
+  .two-col {
+    grid-template-columns: 1fr;
+  }
+  .landing-top nav {
+    display: none;
+  }
 }

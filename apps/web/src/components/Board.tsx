@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import { CELLS, SIZE, isWall, x, y, type GameMap } from "@quarry/core";
+import { HoundEmblem } from "./Hound";
 
 const S = 60;
 const VIEW = S * SIZE;
-export const HOUND_LETTERS = ["B", "O", "F"];
 
 const cx = (c: number) => x(c) * S + S / 2;
 const cy = (c: number) => y(c) * S + S / 2;
@@ -144,9 +144,9 @@ export function Board(p: BoardProps) {
           </g>
         )}
         {p.hounds?.map((c, i) => (
-          <g key={`h${i}`} className="hound" style={{ transform: `translate(${cx(c)}px, ${cy(c)}px)` }}>
+          <g key={`h${i}`} className={`hound h${i}`} style={{ transform: `translate(${cx(c)}px, ${cy(c)}px)` }}>
             <circle r={18} />
-            <text y={6}>{HOUND_LETTERS[i]}</text>
+            <HoundEmblem i={i} />
           </g>
         ))}
       </g>

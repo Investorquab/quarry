@@ -6,13 +6,14 @@ import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory, type MatchState } f
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
 import { useAccount, type Account } from "../lib/account";
-import { Board, HOUND_LETTERS } from "../components/Board";
+import { Board } from "../components/Board";
 import { useChase } from "../game/useChase";
 import { aheadOf } from "../game/ahead";
 import { houseAddress } from "../lib/chain";
 import { fetchChases, recordOf } from "../lib/api";
 import { coach, type CoachLine } from "../game/coach";
 import { NET } from "../lib/env";
+import { HoundBadge, houndName } from "../components/Hound";
 
 const KEYS: Record<string, Dir> = {
   ArrowUp: Dir.N,
@@ -191,7 +192,7 @@ function Record({ history, stepRounds }: { history: MatchHistory; stepRounds: nu
               <div className="row">
                 Hounds to {r.houndsAfter.map(label).join(", ")}
                 {r.sniffer !== undefined && r.sniffer !== NO_SNIFF
-                  ? `; ${HOUNDS[r.sniffer].name} sniffed (answer sealed to the hounds)`
+                  ? `; ${houndName(r.sniffer)} sniffed (answer sealed to the hounds)`
                   : ""}
                 . <TxLink hash={hounds?.hash}>tx</TxLink>
               </div>
@@ -439,9 +440,9 @@ function Game({ account }: { account: Account }) {
             <div className="hounds">
               {HOUNDS.map((h, i) => (
                 <div key={h.name} className="hound-card">
-                  <span className="hl">{HOUND_LETTERS[i]}</span>
+                  <HoundBadge i={i} size={34} />
                   <div>
-                    <strong>{h.name}</strong> at {label(m.houndCells[i])}
+                    <strong>{houndName(i, true)}</strong> at {label(m.houndCells[i])}
                     <div className="fine">{h.habit}</div>
                   </div>
                 </div>

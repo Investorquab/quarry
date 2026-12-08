@@ -22,7 +22,7 @@ export interface CoachInput {
   friend?: boolean;
 }
 
-const names = HOUNDS.map((h) => h.name);
+const names = HOUNDS.map((h) => `The ${h.name}`);
 
 /** The newest round the hounds have moved in, with its sniff if any. */
 function lastSniff(h: MatchHistory | undefined) {
@@ -83,7 +83,7 @@ export function coach({ m, history, at, possible, dashing, planned, friend }: Co
     return {
       tone: "act",
       title: "Your move. Get away from the hounds.",
-      body: "The pink YOU is you, and only you can see it. Click a highlighted square to step there, or Hold to stay. If a hound (B, O or F) lands on your square, you're caught.",
+      body: "The pink YOU is you, and only you can see it. Click a highlighted square to step there, or Hold to stay. If a hound (the crown, the tiara or the lantern) lands on your square, you're caught.",
     };
   }
   if (m.round === rounds) {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { HEATH, HOUNDS, label } from "@quarry/core";
+import { HEATH, label } from "@quarry/core";
 import { NO_SNIFF, Outcome, readHistory, readMatch, type MatchHistory, type MatchState } from "@quarry/client";
 import { Board } from "../components/Board";
 import { FindQuarry } from "../components/FindQuarry";
@@ -8,6 +8,7 @@ import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
 import { readOnlyQuarry } from "../lib/chain";
 import { NET } from "../lib/env";
+import { houndName } from "../components/Hound";
 
 const START = [...HEATH.houndStarts] as [number, number, number];
 const STEP_MS = 700;
@@ -180,9 +181,8 @@ export function Chase() {
                 {r.houndsAfter && (
                   <div className="row">
                     Hounds to {r.houndsAfter.map(label).join(", ")}
-                    {r.sniffer !== undefined && r.sniffer !== NO_SNIFF
-                      ? `; ${HOUNDS[r.sniffer].name} sniffed`
-                      : ""}. <TxLink hash={tx("hounds")}>tx</TxLink>
+                    {r.sniffer !== undefined && r.sniffer !== NO_SNIFF ? `; ${houndName(r.sniffer)} sniffed` : ""}.{" "}
+                    <TxLink hash={tx("hounds")}>tx</TxLink>
                   </div>
                 )}
                 {r.caught !== undefined && (

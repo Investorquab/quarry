@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { formatEther } from "ethers";
 import { Play } from "./pages/Play";
 import { Chase } from "./pages/Chase";
 import { Chases } from "./pages/Chases";
-import { Fair } from "./pages/Fair";
 import { Landing } from "./pages/Landing";
 import { Hunt } from "./pages/Hunt";
 import { Leaders } from "./pages/Leaders";
@@ -103,6 +102,55 @@ function AccountChip() {
   );
 }
 
+/** The game's own pages: Play now opens these, with the in-game navigation and the account. */
+function GameHeader() {
+  return (
+    <header className="top">
+      <Link to="/" className="logo">
+        <Logo />
+        Quarry
+      </Link>
+      <nav>
+        <NavLink to="/play">Play</NavLink>
+        <NavLink to="/hunt">Challenge a friend</NavLink>
+        <NavLink to="/chases">Chases</NavLink>
+        <NavLink to="/leaders">Leaderboard</NavLink>
+      </nav>
+      <AccountChip />
+    </header>
+  );
+}
+
+/** The landing page is one long page: its header only jumps between sections and opens the game. */
+function LandingHeader() {
+  return (
+    <header className="top landing-top">
+      <Link to="/" className="logo">
+        <Logo />
+        Quarry
+      </Link>
+      <nav>
+        <a href="#how">How it plays</a>
+        <a href="#hounds">The hounds</a>
+        <a href="#fair">How it&apos;s fair</a>
+        <a href="#fhe">Under the hood</a>
+      </nav>
+      <Link className="primary play-now" to="/play">
+        Play now
+      </Link>
+    </header>
+  );
+}
+
+function GamePage({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <GameHeader />
+      {children}
+    </>
+  );
+}
+
 export function App() {
   // fetch the encryption library and keys in the background, so the first move doesn't wait for them
   useEffect(() => {
@@ -110,32 +158,67 @@ export function App() {
     return () => clearTimeout(t);
   }, []);
   return (
-    <>
-      <header className="top">
-        <Link to="/" className="logo">
-          <Logo />
-          Quarry
-        </Link>
-        <nav>
-          <NavLink to="/play">Play</NavLink>
-          <NavLink to="/hunt">Challenge a friend</NavLink>
-          <NavLink to="/chases">Chases</NavLink>
-          <NavLink to="/leaders">Leaderboard</NavLink>
-          <NavLink to="/fair">How it&apos;s fair</NavLink>
-        </nav>
-        <AccountChip />
-      </header>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/play" element={<Play />} />
-        <Route path="/chase/:id" element={<Chase />} />
-        <Route path="/chases" element={<Chases />} />
-        <Route path="/leaders" element={<Leaders />} />
-        <Route path="/hunt" element={<Hunt />} />
-        <Route path="/hunt/:id" element={<Hunt />} />
-        <Route path="/fair" element={<Fair />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </>
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <>
+            <LandingHeader />
+            <Landing />
+          </>
+        }
+      />
+      <Route
+        path="/play"
+        element={
+          <GamePage>
+            <Play />
+          </GamePage>
+        }
+      />
+      <Route
+        path="/chase/:id"
+        element={
+          <GamePage>
+            <Chase />
+          </GamePage>
+        }
+      />
+      <Route
+        path="/chases"
+        element={
+          <GamePage>
+            <Chases />
+          </GamePage>
+        }
+      />
+      <Route
+        path="/leaders"
+        element={
+          <GamePage>
+            <Leaders />
+          </GamePage>
+        }
+      />
+      <Route
+        path="/hunt"
+        element={
+          <GamePage>
+            <Hunt />
+          </GamePage>
+        }
+      />
+      <Route
+        path="/hunt/:id"
+        element={
+          <GamePage>
+            <Hunt />
+          </GamePage>
+        }
+      />
+      {/* How it's fair is a section of the landing page now */}
+      <Route path="/fair" element={<Navigate to="/#fair" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

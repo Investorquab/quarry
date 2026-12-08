@@ -68,15 +68,15 @@ interface ScoreContext {
 const avgDist = (c: number, ctx: ScoreContext) =>
   ctx.possible.reduce((s, p) => s + Math.min(ctx.dist[c][p], 20), 0) / Math.max(1, ctx.possible.length);
 
-/** The three house hounds, in the order they move. */
+/** The three house hounds, the Royal Hunt, in the order they move. */
 export const HOUNDS: readonly HoundStyle[] = [
   {
-    name: "Bram",
-    habit: "Runs at the freshest scent. Easy to bait, hard to shake.",
+    name: "Baron",
+    habit: "Charges at your freshest scent. Easy to bait, hard to shake.",
     score: avgDist,
   },
   {
-    name: "Ottoline",
+    name: "Duchess",
     habit: "Cuts off the far corner of wherever you might be.",
     score: (c, ctx) => {
       // minimise the worst case: the possible cell farthest from every hound
@@ -89,7 +89,7 @@ export const HOUNDS: readonly HoundStyle[] = [
     },
   },
   {
-    name: "Fen",
+    name: "Warden",
     habit: "Holds the gap between the others and listens.",
     score: (c, ctx) => {
       const covered = ctx.possible.filter((p) => manhattan(c, p) <= ctx.map.sniffRadius).length;
