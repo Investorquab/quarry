@@ -849,3 +849,116 @@ tr.me td {
   font-weight: 600;
   margin: 0 0 14px;
 }
+
+/* moments */
+.stage {
+  position: relative;
+}
+.sniff {
+  animation: sniff-in 0.9s ease-out;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+@keyframes sniff-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+.flash {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 8px 18px;
+  font-weight: 800;
+  font-size: 20px;
+  color: #fff;
+  background: var(--ok);
+  border: 2px solid var(--ink);
+  animation: flash 2.2s ease forwards;
+  pointer-events: none;
+  white-space: nowrap;
+}
+@keyframes flash {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+  12%,
+  80% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.stamp {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(251, 251, 247, 0.72);
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.stamp span {
+  font-size: 72px;
+  font-weight: 800;
+  letter-spacing: -2px;
+  text-transform: uppercase;
+  padding: 4px 28px;
+  border: 8px solid currentColor;
+  transform: rotate(-8deg);
+  animation: stamp 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.stamp small {
+  font-size: 17px;
+  color: var(--ink);
+}
+.stamp.caught {
+  color: var(--bad);
+}
+.stamp.escaped {
+  color: var(--ok);
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-8deg) scale(2.4);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-8deg) scale(1);
+  }
+}
+@media (max-width: 860px) {
+  .stamp span {
+    font-size: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sniff,
+  .flash,
+  .stamp span {
+    animation: none;
+  }
+  .hound,
+  .you {
+    transition: none;
+  }
+}

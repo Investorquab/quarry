@@ -54,6 +54,8 @@ export interface ChaseView {
   /** Every cell the hounds could believe the Quarry is on. */
   trail?: Trail;
   status: Status;
+  /** The round this player already sent a move for: controls stay locked even if a lagging node still shows it. */
+  movedRound?: number;
 }
 
 /** One player's chase. The caller remounts it (with a React key) when the account changes. */
@@ -258,13 +260,16 @@ export function useChase(account: Account) {
             ? await c.dash(id, enc.handles[0], enc.handles[1], enc.proof, fees)
             : await c.move(id, enc.handles[0], enc.proof, fees);
         await tx.wait();
+        // show the new turn before unlocking the controls, so a second click can't land in a finished turn
+        patch({ movedRound: view.m?.round });
+        setStatus({ kind: "busy", text: "Move confirmed. Updating the board…" });
+        await refresh(id).catch(() => undefined);
         setStatus({ kind: "idle" });
-        await refresh(id);
       } catch (e) {
         setStatus({ kind: "error", text: friendly(e) });
       }
     },
-    [ensureGas, prefetchPack, refresh, setStatus, view.matchId],
+    [ensureGas, patch, prefetchPack, refresh, setStatus, view.matchId, view.m?.round],
   );
 
   const leave = useCallback(() => {

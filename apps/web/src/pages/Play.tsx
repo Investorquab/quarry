@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { isAddress, ZeroAddress } from "ethers";
 import { DIRS, Dir, HEATH, HOUNDS, label, quarryStep, towards } from "@quarry/core";
-import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory } from "@quarry/client";
+import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory, type MatchState } from "@quarry/client";
 import { TxLink } from "../components/TxLink";
 import { useAccount, type Account } from "../lib/account";
 import { Board, HOUND_LETTERS } from "../components/Board";
@@ -99,6 +99,31 @@ function MyRecord({ address }: { address: string }) {
       <Link to="/leaders">Leaderboard</Link>
     </p>
   );
+}
+
+/** A short "Safe!" when a round is survived, and a stamp when the chase ends (dismissed by a click). */
+function useMoments(m: MatchState | undefined) {
+  const [safe, setSafe] = useState<number>();
+  const [stamp, setStamp] = useState<"caught" | "escaped">();
+  const seen = useRef<{ round?: number; ended?: boolean }>({});
+  useEffect(() => {
+    if (!m) return;
+    const prev = seen.current;
+    const ended = m.phase === Phase.Ended;
+    if (prev.round !== undefined && !ended && m.round > prev.round && m.phase === Phase.QuarryTurn) {
+      setSafe(m.round - 1);
+      const t = setTimeout(() => setSafe(undefined), 2200);
+      seen.current = { round: m.round, ended };
+      return () => clearTimeout(t);
+    }
+    // only celebrate an ending seen live, not one reloaded long after
+    if (prev.round !== undefined && !prev.ended && ended) {
+      if (m.outcome === Outcome.Caught) setStamp("caught");
+      if (m.outcome === Outcome.Escaped) setStamp("escaped");
+    }
+    seen.current = { round: m.round, ended };
+  }, [m?.round, m?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { safe, stamp, clearStamp: () => setStamp(undefined) };
 }
 
 /** Seconds since the chase entered its current phase, ticking while the player waits. */
@@ -204,7 +229,7 @@ function Game({ account }: { account: Account }) {
   const [planned, setPlanned] = useState<number>();
   const { m, at, history, trail } = view;
   const busy = view.status.kind === "busy";
-  const myTurn = m?.phase === Phase.QuarryTurn && at !== undefined && !busy;
+  const myTurn = m?.phase === Phase.QuarryTurn && at !== undefined && !busy && view.movedRound !== m.round;
 
   const targets = useMemo(() => {
     if (!myTurn || !m) return [];
@@ -262,6 +287,7 @@ function Game({ account }: { account: Account }) {
         friend: house !== undefined && m.hounds.toLowerCase() !== house.toLowerCase(),
       })
     : undefined;
+  const { safe, stamp, clearStamp } = useMoments(m);
   const waited = useWaited(`${m?.id}-${m?.round}-${m?.phase}`, line?.tone === "wait");
 
   return (
@@ -287,7 +313,18 @@ function Game({ account }: { account: Account }) {
               <h1>{ended ? "Chase over" : `Round ${m.round} of ${HEATH.rounds}`}</h1>
             </div>
             {line && <Coach line={line} waited={waited} />}
-            <div className="board">
+            <div className="board stage">
+              {safe !== undefined && (
+                <div className="flash safe" aria-hidden="true">
+                  Safe! Round {safe} survived
+                </div>
+              )}
+              {stamp && (
+                <button className={`stamp ${stamp}`} onClick={clearStamp} aria-label="Close">
+                  <span>{stamp === "caught" ? "Caught!" : "Escaped!"}</span>
+                  <small>{stamp === "caught" ? "A hound landed on you." : "The hounds never found you."}</small>
+                </button>
+              )}
               <Board
                 map={HEATH}
                 hounds={m.houndCells}

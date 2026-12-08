@@ -1,9 +1,57 @@
+import { Interface } from "ethers";
+import { QUARRY_ABI } from "@quarry/client";
+
+const QUARRY = new Interface(QUARRY_ABI);
+
+/** The contract's own reasons, in plain words. */
+const REASONS: Record<string, string> = {
+  WrongPhase: "That turn is already over. The board is catching up; try again in a moment.",
+  NotQuarry: "Only the player hiding in this chase can move.",
+  NotHounds: "Only the hounds' player can move the hounds in this chase.",
+  NoDashesLeft: "You have no dashes left.",
+  IllegalHoundMove: "A hound can't go there: at most two steps, through open squares.",
+  BadSniffer: "Pick one of your three hounds to sniff, or nobody.",
+  NoHouse: "The house hounds aren't set up on this contract.",
+  NotTimedOut: "It isn't past the turn timer yet.",
+  AlreadyChecked: "This chase's route was already published.",
+};
+
+/** Find revert data anywhere in an ethers error (it nests it differently per provider). */
+function revertData(e: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  const walk = (x: unknown): string | undefined => {
+    if (!x || typeof x !== "object" || seen.has(x)) return undefined;
+    seen.add(x);
+    const o = x as Record<string, unknown>;
+    if (typeof o.data === "string" && /^0x[0-9a-f]{8}/i.test(o.data)) return o.data;
+    for (const k of ["error", "info", "cause", "data"]) {
+      const v = walk(o[k]);
+      if (v) return v;
+    }
+    return undefined;
+  };
+  return walk(e);
+}
+
+/** The contract error's name, if the failure was one of Quarry's custom errors. */
+export function contractError(e: unknown): string | undefined {
+  const data = revertData(e);
+  if (!data) return undefined;
+  try {
+    return QUARRY.parseError(data)?.name;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Plain words for what went wrong, and what happens next. */
 export function friendly(e: unknown): string {
+  const name = contractError(e);
+  if (name) return REASONS[name] ?? `The contract refused it (${name}).`;
   const err = e as { shortMessage?: string; message?: string } | undefined;
   const msg = String(err?.shortMessage ?? err?.message ?? e);
   if (/insufficient funds/i.test(msg)) return "Out of test gas. Asking the faucet for more; try again in a moment.";
-  if (/user rejected/i.test(msg)) return "You cancelled the transaction.";
+  if (/user rejected|user denied|rejected the request/i.test(msg)) return "You cancelled it in your wallet.";
   if (/relayer|gateway|fetch failed|Failed to fetch/i.test(msg))
     return "The Zama relayer did not answer. It retries on its own; if it persists, the testnet relayer may be down.";
   return msg.slice(0, 220);

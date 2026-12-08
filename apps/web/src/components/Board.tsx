@@ -86,6 +86,7 @@ export function Board(p: BoardProps) {
           ))}
         {p.sniff && (
           <polygon
+            key={`sniff-${p.sniff.hound}-${p.sniff.cell}`}
             className={`sniff ${p.sniff.near === undefined ? "" : p.sniff.near ? "near" : "far"}`}
             points={[
               [cx(p.sniff.cell), cy(p.sniff.cell) - r * S],

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { Interface } from "ethers";
+import { QUARRY_ABI } from "@quarry/client";
 import { friendly } from "./errors";
 
 describe("friendly", () => {
@@ -10,5 +12,11 @@ describe("friendly", () => {
   });
   it("keeps other messages short", () => {
     expect(friendly(new Error("x".repeat(500))).length).toBe(220);
+  });
+  it("decodes the contract's own errors, however deep ethers nests them", () => {
+    const data = new Interface(QUARRY_ABI).encodeErrorResult("WrongPhase", [1, 2]);
+    const e = { shortMessage: "execution reverted (unknown custom error)", info: { error: { data } } };
+    expect(friendly(e)).toMatch(/turn is already over/);
+    expect(friendly({ data: new Interface(QUARRY_ABI).encodeErrorResult("NoDashesLeft", []) })).toMatch(/no dashes/);
   });
 });
