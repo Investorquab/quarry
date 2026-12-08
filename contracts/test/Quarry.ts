@@ -1,0 +1,657 @@
+import { expect } from "chai";
+import { ethers, fhevm } from "hardhat";
+import { FhevmType } from "@fhevm/hardhat-plugin";
+import {
+  Dir,
+  HEATH,
+  Trail,
+  checkRoute,
+  distances,
+  planHoundTurn,
+  quarryStep,
+  rng,
+  sniffAnswer,
+  type RouteStep,
+} from "@quarry/core";
+import {
+  LAB,
+  NO_SNIFF,
+  Outcome,
+  Phase,
+  Play,
+  TIMEOUT,
+  cannotDecrypt,
+  deployQuarry,
+  forgeWord,
+  hcu,
+  labWith,
+  passTime,
+} from "./helpers";
+import { configFor } from "../scripts/config";
+
+async function deployError(attempt: Promise<unknown>): Promise<string> {
+  try {
+    await attempt;
+    return "";
+  } catch (e) {
+    return String((e as Error).message);
+  }
+}
+
+describe("Quarry", function () {
+  before(function () {
+    if (!fhevm.isMock) this.skip();
+  });
+
+  // ------------------------------------------------------------ setup
+
+  describe("setup", function () {
+    it("stores the map and settings it was built with", async function () {
+      const { c, house } = await deployQuarry();
+      const cfg = configFor(LAB, TIMEOUT);
+      expect(await c.walls()).to.eq(cfg.walls);
+      expect(await c.rounds()).to.eq(8);
+      expect(await c.coverRounds()).to.eq((1 << 3) | (1 << 6));
+      expect(await c.dashes()).to.eq(2);
+      expect(await c.sniffRadius()).to.eq(2);
+      expect(await c.houndSteps()).to.eq(2);
+      expect(await c.turnTimeout()).to.eq(TIMEOUT);
+      expect((await c.getDens()).map(Number)).to.deep.eq([18, 18, 18, 18]);
+      expect((await c.getHoundStarts()).map(Number)).to.deep.eq([36, 62, 63]);
+      expect(await c.house()).to.eq(house.address);
+    });
+
+    it("deploys the Heath map from @quarry/core unchanged", async function () {
+      const { c } = await deployQuarry(HEATH);
+      expect(await c.walls()).to.eq(HEATH.walls);
+      expect((await c.getDens()).map(Number)).to.deep.eq([...HEATH.dens]);
+      expect((await c.getHoundStarts()).map(Number)).to.deep.eq([...HEATH.houndStarts]);
+    });
+
+    it("rejects a den on a wall", async function () {
+      expect(await deployError(deployQuarry(labWith({ dens: [19, 18, 18, 18] })))).to.contain("BadConfig");
+    });
+
+    it("rejects a hound start on a wall or off the map", async function () {
+      expect(await deployError(deployQuarry(labWith({ houndStarts: [37, 62, 63] })))).to.contain("BadConfig");
+      expect(await deployError(deployQuarry(labWith({ houndStarts: [64, 62, 63] })))).to.contain("BadConfig");
+    });
+
+    it("rejects zero rounds and hounds that run three steps", async function () {
+      expect(await deployError(deployQuarry(labWith({ rounds: 0 })))).to.contain("BadConfig");
+      expect(await deployError(deployQuarry(labWith({ houndSteps: 3 })))).to.contain("BadConfig");
+    });
+
+    it("only the owner can change the house", async function () {
+      const { c, owner, stranger } = await deployQuarry();
+      await expect(c.connect(stranger).setHouse(stranger.address)).to.be.revertedWithCustomError(c, "NotOwner");
+      await expect(c.connect(owner).setHouse(stranger.address)).to.emit(c, "HouseChanged").withArgs(stranger.address);
+      expect(await c.house()).to.eq(stranger.address);
+    });
+  });
+
+  // ------------------------------------------------------------ starting a match
+
+  describe("createMatch", function () {
+    it("starts in round 1 with the hounds at their starts and the dashes full", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      const m = await p.state();
+      expect(m.quarry).to.eq(ctx.quarry.address);
+      expect(m.hounds).to.eq(ctx.house.address);
+      expect(m.phase).to.eq(Phase.QuarryTurn);
+      expect(m.round).to.eq(1);
+      expect(m.dashesLeft).to.eq(2);
+      expect(m.houndCells.map(Number)).to.deep.eq([36, 62, 63]);
+    });
+
+    it("emits MatchCreated with the house as the hounds by default", async function () {
+      const { c, quarry, house } = await deployQuarry();
+      await expect(c.connect(quarry).createMatch(ethers.ZeroAddress))
+        .to.emit(c, "MatchCreated")
+        .withArgs(1, quarry.address, house.address);
+    });
+
+    it("lets a human run the hounds", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx, ctx.human.address);
+      expect((await p.state()).hounds).to.eq(ctx.human.address);
+    });
+
+    it("refuses a solo match when there is no house", async function () {
+      const ctx = await deployQuarry();
+      await ctx.c.connect(ctx.owner).setHouse(ethers.ZeroAddress);
+      await expect(ctx.c.connect(ctx.quarry).createMatch(ethers.ZeroAddress)).to.be.revertedWithCustomError(
+        ctx.c,
+        "NoHouse",
+      );
+    });
+
+    it("draws the den from the four dens, readable by the Quarry only", async function () {
+      const ctx = await deployQuarry(HEATH);
+      const seen = new Set<number>();
+      for (let i = 0; i < 8; i++) {
+        const p = await Play.start(ctx);
+        const den = await p.pos();
+        expect(HEATH.dens).to.include(den);
+        seen.add(den);
+        const m = await p.state();
+        expect(Number(await fhevm.userDecryptEuint(FhevmType.euint8, m.den, ctx.addr, ctx.quarry))).to.eq(den);
+      }
+      expect(seen.size).to.be.greaterThan(1);
+    });
+
+    it("hides the den from the hounds and from strangers", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      const m = await p.state();
+      expect(await cannotDecrypt(m.den, ctx.addr, ctx.house)).to.eq(true);
+      expect(await cannotDecrypt(m.pos, ctx.addr, ctx.stranger)).to.eq(true);
+    });
+  });
+
+  // ------------------------------------------------------------ secret moves
+
+  describe("move", function () {
+    const cases: [string, number, number][] = [
+      ["north", Dir.N, 10],
+      ["south", Dir.S, 26],
+      ["west", Dir.W, 17],
+      ["east into a wall (stays)", Dir.E, 18],
+      ["hold", Dir.HOLD, 18],
+      ["an unknown direction (holds)", 200, 18],
+    ];
+    for (const [name, dir, to] of cases) {
+      it(`moves ${name}`, async function () {
+        const ctx = await deployQuarry();
+        const p = await Play.start(ctx);
+        await p.move(dir);
+        expect(await p.pos()).to.eq(to);
+        expect(to).to.eq(dir > 4 ? 18 : quarryStep(LAB, 18, dir as Dir, LAB.houndStarts));
+      });
+    }
+
+    it("stays put at the edge of the map", async function () {
+      const ctx = await deployQuarry(labWith({ dens: [0, 0, 0, 0] }));
+      let p = await Play.start(ctx);
+      await p.move(Dir.N);
+      expect(await p.pos()).to.eq(0);
+      p = await Play.start(ctx);
+      await p.move(Dir.W);
+      expect(await p.pos()).to.eq(0);
+    });
+
+    it("cannot step onto a hound", async function () {
+      const ctx = await deployQuarry(labWith({ houndStarts: [10, 62, 63] }));
+      const p = await Play.start(ctx);
+      await p.move(Dir.N);
+      expect(await p.pos()).to.eq(18);
+    });
+
+    it("costs the same HCU whichever way it goes, legal or not", async function () {
+      const ctx = await deployQuarry();
+      const costs: number[] = [];
+      for (const dir of [Dir.N, Dir.S, Dir.W, Dir.E, Dir.HOLD, 77]) {
+        const p = await Play.start(ctx);
+        const cost = hcu(await p.move(dir));
+        if (cost === undefined) this.skip();
+        costs.push(cost!);
+      }
+      console.log("      HCU per move:", costs[0]);
+      expect(new Set(costs).size).to.eq(1);
+    });
+
+    it("only the Quarry can move", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.stranger.address).add8(0).encrypt();
+      await expect(
+        ctx.c.connect(ctx.stranger).move(p.id, inp.handles[0], inp.inputProof),
+      ).to.be.revertedWithCustomError(ctx.c, "NotQuarry");
+    });
+
+    it("cannot move twice in one round", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.N);
+      await expect(p.move(Dir.N)).to.be.revertedWithCustomError(ctx.c, "WrongPhase");
+    });
+
+    it("emits QuarryMoved without saying where, and hands the turn to the hounds", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.N).encrypt();
+      await expect(ctx.c.connect(ctx.quarry).move(p.id, inp.handles[0], inp.inputProof))
+        .to.emit(ctx.c, "QuarryMoved")
+        .withArgs(p.id, 1, false);
+      expect((await p.state()).phase).to.eq(Phase.HoundTurn);
+    });
+
+    it("keeps the new position from the hounds", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.N);
+      expect(await cannotDecrypt((await p.state()).pos, ctx.addr, ctx.house)).to.eq(true);
+    });
+  });
+
+  describe("dash", function () {
+    it("takes two secret steps in one turn and spends a dash", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.dash(Dir.N, Dir.W);
+      expect(await p.pos()).to.eq(9);
+      const m = await p.state();
+      expect(m.dashesLeft).to.eq(1);
+      expect(await ctx.c.getStepRounds(p.id)).to.deep.eq([1n, 1n]);
+    });
+
+    it("announces that a dash happened", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(0).add8(0).encrypt();
+      await expect(ctx.c.connect(ctx.quarry).dash(p.id, inp.handles[0], inp.handles[1], inp.inputProof))
+        .to.emit(ctx.c, "QuarryMoved")
+        .withArgs(p.id, 1, true);
+    });
+
+    it("runs out after two dashes", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      for (let r = 0; r < 2; r++) {
+        await p.dash(Dir.HOLD, Dir.HOLD);
+        await p.houndsStay();
+        await p.settle();
+      }
+      await expect(p.dash(Dir.N, Dir.N)).to.be.revertedWithCustomError(ctx.c, "NoDashesLeft");
+    });
+
+    it("costs the same HCU whichever way it goes", async function () {
+      const ctx = await deployQuarry();
+      const costs: number[] = [];
+      for (const [a, b] of [
+        [Dir.N, Dir.W],
+        [Dir.E, Dir.E],
+        [Dir.HOLD, Dir.S],
+      ]) {
+        const p = await Play.start(ctx);
+        const cost = hcu(await p.dash(a, b));
+        if (cost === undefined) this.skip();
+        costs.push(cost!);
+      }
+      console.log("      HCU per dash:", costs[0]);
+      expect(new Set(costs).size).to.eq(1);
+    });
+  });
+
+  // ------------------------------------------------------------ the hounds
+
+  describe("houndTurn", function () {
+    async function afterQuarry(map = LAB) {
+      const ctx = await deployQuarry(map);
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      return { ctx, p };
+    }
+
+    it("only the hound controller can move the hounds", async function () {
+      const { ctx, p } = await afterQuarry();
+      await expect(p.hounds([36, 62, 63], NO_SNIFF, ctx.stranger)).to.be.revertedWithCustomError(ctx.c, "NotHounds");
+      await expect(p.hounds([36, 62, 63], NO_SNIFF, ctx.quarry)).to.be.revertedWithCustomError(ctx.c, "NotHounds");
+    });
+
+    it("waits for the Quarry to move first", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await expect(p.houndsStay()).to.be.revertedWithCustomError(ctx.c, "WrongPhase");
+    });
+
+    it("moves the hounds in the open and emits where they went", async function () {
+      const { ctx, p } = await afterQuarry();
+      await expect(ctx.c.connect(ctx.house).houndTurn(p.id, [35, 54, 61], NO_SNIFF))
+        .to.emit(ctx.c, "HoundsMoved")
+        .withArgs(p.id, 1, [35, 54, 61], NO_SNIFF);
+      const m = await p.state();
+      expect(m.houndCells.map(Number)).to.deep.eq([35, 54, 61]);
+      expect(m.phase).to.eq(Phase.Settling);
+    });
+
+    it("rejects a hound jumping three cells", async function () {
+      const { ctx, p } = await afterQuarry();
+      await expect(p.hounds([33, 62, 63]))
+        .to.be.revertedWithCustomError(ctx.c, "IllegalHoundMove")
+        .withArgs(0, 36, 33);
+    });
+
+    it("rejects a hound landing on a wall", async function () {
+      const { ctx, p } = await afterQuarry();
+      await expect(p.hounds([37, 62, 63])).to.be.revertedWithCustomError(ctx.c, "IllegalHoundMove");
+    });
+
+    it("rejects two straight steps through a wall", async function () {
+      const { ctx, p } = await afterQuarry();
+      await expect(p.hounds([38, 62, 63])).to.be.revertedWithCustomError(ctx.c, "IllegalHoundMove");
+      await expect(p.hounds([52, 62, 63])).to.be.revertedWithCustomError(ctx.c, "IllegalHoundMove");
+    });
+
+    it("rejects a diagonal when both corners are walls, allows it when one is open", async function () {
+      const { ctx, p } = await afterQuarry();
+      await expect(p.hounds([45, 62, 63])).to.be.revertedWithCustomError(ctx.c, "IllegalHoundMove");
+      await p.hounds([43, 62, 63]);
+      expect((await p.state()).houndCells[0]).to.eq(43);
+    });
+
+    it("allows only one step when the map says so", async function () {
+      const { ctx, p } = await afterQuarry(labWith({ houndSteps: 1 }));
+      await expect(p.hounds([34, 62, 63])).to.be.revertedWithCustomError(ctx.c, "IllegalHoundMove");
+      await p.hounds([35, 62, 63]);
+    });
+
+    it("rejects a sniffer that is not one of the three hounds", async function () {
+      const { ctx, p } = await afterQuarry();
+      await expect(p.hounds([36, 62, 63], 3)).to.be.revertedWithCustomError(ctx.c, "BadSniffer");
+    });
+
+    it("answers a sniff privately: only the hound controller can read it", async function () {
+      const { ctx, p } = await afterQuarry();
+      await expect(ctx.c.connect(ctx.house).houndTurn(p.id, [34, 62, 63], 0)).to.emit(ctx.c, "Sniffed");
+      const h = await ctx.c.getSniff(p.id, 1);
+      expect(await fhevm.userDecryptEbool(h, ctx.addr, ctx.house)).to.eq(true); // 34 is two from the den 18
+      expect(await cannotDecrypt(h, ctx.addr, ctx.stranger, FhevmType.ebool)).to.eq(true);
+      expect(await cannotDecrypt(h, ctx.addr, ctx.quarry, FhevmType.ebool)).to.eq(true);
+    });
+
+    it("says 'not near' when the Quarry is out of range", async function () {
+      const { ctx, p } = await afterQuarry();
+      await p.hounds([36, 62, 63], 0); // 36 is four from 18
+      expect(await fhevm.userDecryptEbool(await ctx.c.getSniff(p.id, 1), ctx.addr, ctx.house)).to.eq(false);
+      expect(sniffAnswer(LAB, 18, 36)).to.eq(false);
+    });
+
+    it("a human hound controller plays the same turn", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx, ctx.human.address);
+      await p.move(Dir.HOLD);
+      await expect(p.hounds([35, 62, 63])).to.be.revertedWithCustomError(ctx.c, "NotHounds");
+      await p.hounds([35, 62, 63], 0, ctx.human);
+      expect(await fhevm.userDecryptEbool(await ctx.c.getSniff(p.id, 1), ctx.addr, ctx.human)).to.eq(false);
+    });
+  });
+
+  // ------------------------------------------------------------ settling
+
+  describe("settleRound", function () {
+    it("publishes 'not caught' and starts the next round", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.N);
+      await p.hounds([35, 62, 63]);
+      const r = await p.decryptRound();
+      await expect(ctx.c.connect(ctx.stranger).settleRound(p.id, r.abiEncodedClearValues, r.decryptionProof))
+        .to.emit(ctx.c, "RoundSettled")
+        .withArgs(p.id, 1, false);
+      const m = await p.state();
+      expect(m.round).to.eq(2);
+      expect(m.phase).to.eq(Phase.QuarryTurn);
+    });
+
+    it("ends the match when a hound lands on the Quarry", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await p.hounds([34, 62, 63]);
+      await p.settle();
+      await p.move(Dir.HOLD);
+      await p.hounds([18, 62, 63]);
+      const r = await p.decryptRound();
+      await expect(ctx.c.settleRound(p.id, r.abiEncodedClearValues, r.decryptionProof))
+        .to.emit(ctx.c, "MatchEnded")
+        .withArgs(p.id, Outcome.Caught, 2);
+      const m = await p.state();
+      expect(m.phase).to.eq(Phase.Ended);
+      expect(m.outcome).to.eq(Outcome.Caught);
+    });
+
+    it("rejects a forged result", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await p.hounds([34, 62, 63]);
+      await p.settle();
+      await p.move(Dir.HOLD);
+      await p.hounds([18, 62, 63]);
+      const r = await p.decryptRound();
+      const forged = forgeWord(r.abiEncodedClearValues, 0, 0n); // claim "not caught"
+      await expect(ctx.c.settleRound(p.id, forged, r.decryptionProof)).to.be.reverted;
+    });
+
+    it("rejects cleartexts of the wrong length", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await p.houndsStay();
+      const r = await p.decryptRound();
+      await expect(
+        ctx.c.settleRound(p.id, r.abiEncodedClearValues + "00".repeat(32), r.decryptionProof),
+      ).to.be.revertedWithCustomError(ctx.c, "BadCleartexts");
+    });
+
+    it("cannot settle before the hounds have moved", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.HOLD);
+      await expect(ctx.c.settleRound(p.id, "0x", "0x")).to.be.revertedWithCustomError(ctx.c, "WrongPhase");
+    });
+
+    it("breaks the Quarry's cover at the end of round 3", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.round(Dir.N);
+      await p.round(Dir.W);
+      await p.move(Dir.HOLD);
+      await p.houndsStay();
+      const r = await p.decryptRound();
+      expect(r.abiEncodedClearValues.length).to.eq(2 + 64 * 2);
+      await expect(ctx.c.settleRound(p.id, r.abiEncodedClearValues, r.decryptionProof))
+        .to.emit(ctx.c, "BrokeCover")
+        .withArgs(p.id, 3, 9);
+    });
+
+    it("rejects a forged cover cell", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.round(Dir.HOLD);
+      await p.round(Dir.HOLD);
+      await p.move(Dir.HOLD);
+      await p.houndsStay();
+      const r = await p.decryptRound();
+      await expect(ctx.c.settleRound(p.id, forgeWord(r.abiEncodedClearValues, 1, 0n), r.decryptionProof)).to.be
+        .reverted;
+    });
+
+    it("lets the Quarry escape after the last round", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      for (let r = 1; r < 8; r++) await p.round(Dir.HOLD);
+      await p.move(Dir.HOLD);
+      await p.houndsStay();
+      const r = await p.decryptRound();
+      await expect(ctx.c.settleRound(p.id, r.abiEncodedClearValues, r.decryptionProof))
+        .to.emit(ctx.c, "MatchEnded")
+        .withArgs(p.id, Outcome.Escaped, 8);
+    });
+  });
+
+  // ------------------------------------------------------------ timeouts
+
+  describe("claimTimeout", function () {
+    it("is refused before the timeout", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await expect(ctx.c.claimTimeout(p.id)).to.be.revertedWithCustomError(ctx.c, "NotTimedOut");
+    });
+
+    it("ends the match against a Quarry that stalls", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await passTime(TIMEOUT + 1);
+      await expect(ctx.c.connect(ctx.stranger).claimTimeout(p.id))
+        .to.emit(ctx.c, "MatchEnded")
+        .withArgs(p.id, Outcome.QuarryTimedOut, 1);
+    });
+
+    it("ends the match against hounds that stall", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.N);
+      await passTime(TIMEOUT + 1);
+      await ctx.c.claimTimeout(p.id);
+      expect((await p.state()).outcome).to.eq(Outcome.HoundsTimedOut);
+    });
+
+    it("does not apply while a round is settling (anyone can settle)", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.move(Dir.N);
+      await p.houndsStay();
+      await passTime(TIMEOUT + 1);
+      await expect(ctx.c.claimTimeout(p.id)).to.be.revertedWithCustomError(ctx.c, "WrongPhase");
+    });
+  });
+
+  // ------------------------------------------------------------ the route
+
+  describe("publishRoute", function () {
+    async function finishedMatch() {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.round(Dir.N); // 10
+      await p.dash(Dir.W, Dir.W); // 9, 8
+      await p.houndsStay();
+      await p.settle();
+      await p.round(Dir.E); // 9 (cover breaks here)
+      await p.round(Dir.S); // 17
+      await p.round(Dir.E); // 18
+      await p.round(Dir.E); // 18 (wall)
+      await p.round(Dir.HOLD); // 18
+      await p.round(Dir.N); // 10, escapes
+      return { ctx, p };
+    }
+
+    it("cannot be published while the match is on", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await expect(ctx.c.publishRoute(p.id, "0x", "0x")).to.be.revertedWithCustomError(ctx.c, "WrongPhase");
+    });
+
+    it("publishes the den and every step, and checks them all on chain", async function () {
+      const { ctx, p } = await finishedMatch();
+      expect((await p.state()).outcome).to.eq(Outcome.Escaped);
+      const r = await p.decryptRoute();
+      const expected = [10, 9, 8, 9, 17, 18, 18, 18, 10];
+      await expect(ctx.c.connect(ctx.stranger).publishRoute(p.id, r.abiEncodedClearValues, r.decryptionProof))
+        .to.emit(ctx.c, "RouteChecked")
+        .withArgs(p.id, true, 18, expected, [1, 2, 2, 3, 4, 5, 6, 7, 8]);
+      const m = await p.state();
+      expect(m.routeChecked).to.eq(true);
+      expect(m.routeLegal).to.eq(true);
+    });
+
+    it("agrees with the plaintext route check in @quarry/core", async function () {
+      const { ctx, p } = await finishedMatch();
+      const r = await p.decryptRoute();
+      const values = Object.values(r.clearValues).map((v) => Number(v));
+      const rounds = (await ctx.c.getStepRounds(p.id)).map(Number);
+      const steps: RouteStep[] = values.slice(1).map((cell, i) => ({ round: rounds[i], cell }));
+      const hounds = new Map<number, number[]>();
+      for (const round of new Set(rounds)) {
+        hounds.set(round, (await ctx.c.getHoundsAtRound(p.id, round)).map(Number));
+      }
+      expect(checkRoute(LAB, values[0], steps, hounds).ok).to.eq(true);
+    });
+
+    it("can be published only once", async function () {
+      const { ctx, p } = await finishedMatch();
+      await p.publishRoute();
+      const r = await p.decryptRoute();
+      await expect(ctx.c.publishRoute(p.id, r.abiEncodedClearValues, r.decryptionProof)).to.be.revertedWithCustomError(
+        ctx.c,
+        "AlreadyChecked",
+      );
+    });
+
+    it("rejects a forged route", async function () {
+      const { ctx, p } = await finishedMatch();
+      const r = await p.decryptRoute();
+      await expect(ctx.c.publishRoute(p.id, forgeWord(r.abiEncodedClearValues, 3, 2n), r.decryptionProof)).to.be
+        .reverted;
+      await expect(ctx.c.publishRoute(p.id, forgeWord(r.abiEncodedClearValues, 0, 8n), r.decryptionProof)).to.be
+        .reverted;
+    });
+
+    it("is published after a catch too, and after a timeout with no steps", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await passTime(TIMEOUT + 1);
+      await ctx.c.claimTimeout(p.id);
+      await expect(p.publishRoute()).to.emit(ctx.c, "RouteChecked").withArgs(p.id, true, 18, [], []);
+    });
+  });
+
+  // ------------------------------------------------------------ the contract and @quarry/core agree
+
+  describe("parity with @quarry/core", function () {
+    it("a whole chase on Heath with the house hounds matches the plaintext rules", async function () {
+      const ctx = await deployQuarry(HEATH);
+      const p = await Play.start(ctx);
+      const dist = distances(HEATH);
+      const r = rng(7);
+      const trail = new Trail(HEATH);
+      let at = await p.pos();
+      for (let round = 1; round <= HEATH.rounds; round++) {
+        const m = await p.state();
+        const hounds = m.houndCells.map(Number);
+        const dashing = round === 2;
+        if (dashing) {
+          const [a, b] = [Math.floor(r() * 5), Math.floor(r() * 5)] as Dir[];
+          await p.dash(a, b);
+          at = quarryStep(HEATH, quarryStep(HEATH, at, a, hounds), b, hounds);
+        } else {
+          const d = Math.floor(r() * 5) as Dir;
+          await p.move(d);
+          at = quarryStep(HEATH, at, d, hounds);
+        }
+        expect(await p.pos()).to.eq(at);
+        trail.quarryMoved(dashing, hounds);
+        expect(trail.possible.has(at)).to.eq(true);
+
+        const plan = planHoundTurn(HEATH, dist, hounds, trail);
+        await p.hounds(plan.cells, plan.sniffer < 0 ? NO_SNIFF : plan.sniffer);
+        if (plan.sniffer >= 0) {
+          const near = await fhevm.userDecryptEbool(await ctx.c.getSniff(p.id, round), ctx.addr, ctx.house);
+          expect(near).to.eq(sniffAnswer(HEATH, at, plan.cells[plan.sniffer]));
+          trail.sniffed(plan.cells[plan.sniffer], near);
+        }
+        await p.settle();
+        const after = await p.state();
+        if (after.phase === BigInt(Phase.Ended)) {
+          expect(after.outcome).to.eq(plan.cells.includes(at) ? Outcome.Caught : Outcome.Escaped);
+          break;
+        }
+        expect(plan.cells.includes(at)).to.eq(false);
+        trail.notCaught(plan.cells);
+        if (HEATH.coverRounds.includes(round)) trail.brokeCover(at);
+      }
+      const r2 = await p.decryptRoute();
+      await expect(ctx.c.publishRoute(p.id, r2.abiEncodedClearValues, r2.decryptionProof))
+        .to.emit(ctx.c, "RouteChecked")
+        .withArgs(
+          p.id,
+          true,
+          (v: bigint) => HEATH.dens.includes(Number(v)),
+          (v: unknown) => true,
+          (v: unknown) => true,
+        );
+    });
+  });
+});
