@@ -33,7 +33,9 @@ export async function send(c: Contract, fn: string, ...args: unknown[]) {
     lowFees(provider),
     provider.estimateGas({ from, to: await c.getAddress(), data }),
   ]);
-  return c.getFunction(fn)(...args, { ...fees, gasLimit: (gas * 6n) / 5n });
+  // FHE calls use more than the estimate: on Sepolia a third of the house's transactions ran out of
+  // gas at exactly the estimate. Unused gas is not charged.
+  return c.getFunction(fn)(...args, { ...fees, gasLimit: (gas * 3n) / 2n });
 }
 
 /**
