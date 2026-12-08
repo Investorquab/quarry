@@ -6,7 +6,7 @@ import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory, type MatchState } f
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
 import { useAccount, type Account } from "../lib/account";
-import { Board } from "../components/Board";
+import { BoardView, ViewToggle } from "../components/BoardView";
 import { useChase } from "../game/useChase";
 import { aheadOf } from "../game/ahead";
 import { houseAddress } from "../lib/chain";
@@ -345,6 +345,7 @@ function Game({ account }: { account: Account }) {
           <section className="board-col">
             <div className="board-head">
               <h1>{ended ? "Chase over" : `Round ${m.round} of ${HEATH.rounds}`}</h1>
+              <ViewToggle />
             </div>
             {line && <Coach line={line} waited={waited} />}
             <div className={`board stage ${waiting && !ended ? "prowl" : ""}`}>
@@ -359,7 +360,8 @@ function Game({ account }: { account: Account }) {
                   <small>{stamp === "caught" ? "A hound landed on you." : "The hounds never found you."}</small>
                 </button>
               )}
-              <Board
+              <BoardView
+                prowl={waiting && !ended}
                 map={HEATH}
                 hounds={m.houndCells}
                 route={view.route}

@@ -4,6 +4,7 @@ import { HEATH, HOUNDS } from "@quarry/core";
 import { Outcome, quarryContract, readHistory, readMatch, type MatchHistory } from "@quarry/client";
 import type { Contract } from "ethers";
 import { Board } from "../components/Board";
+import { BoardView } from "../components/BoardView";
 import { FindQuarry } from "../components/FindQuarry";
 import { TxLink } from "../components/TxLink";
 import { fetchChases, fetchStats, type Stats } from "../lib/api";
@@ -70,7 +71,7 @@ function HeroReplay() {
   const hounds = h?.rounds[round - 1]?.houndsBefore ?? START;
   return (
     <figure className="hero-board">
-      <Board map={HEATH} hounds={hounds} route={route} drawn={drawn} checked={route ? drawn : undefined} />
+      <BoardView sway map={HEATH} hounds={hounds} route={route} drawn={drawn} checked={route ? drawn : undefined} />
       <figcaption>
         {h && found?.previous ? (
           <>

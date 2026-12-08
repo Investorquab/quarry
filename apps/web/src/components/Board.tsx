@@ -9,7 +9,7 @@ const cx = (c: number) => x(c) * S + S / 2;
 const cy = (c: number) => y(c) * S + S / 2;
 
 /** Decorative terrain: thicket, open ground or runnable forest, fixed per cell. It does not affect play. */
-function terrain(c: number): "g" | "y" | "w" {
+export function terrain(c: number): "g" | "y" | "w" {
   const h = (c * 2654435761) >>> 0;
   const k = (h >>> 7) % 10;
   return k < 2 ? "g" : k < 3 ? "y" : "w";

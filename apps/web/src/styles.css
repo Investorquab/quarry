@@ -1135,3 +1135,38 @@ button.linkish {
   text-decoration: underline;
   font: inherit;
 }
+
+/* the 3D heath */
+.board3d {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  position: relative;
+}
+.board3d-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: manipulation;
+}
+.view-toggle {
+  display: inline-flex;
+  border: 2px solid var(--ink);
+}
+.view-toggle button {
+  border: 0;
+  background: #fff;
+  padding: 4px 12px;
+  font: 700 14px var(--narrow);
+  cursor: pointer;
+}
+.view-toggle button.on {
+  background: var(--ink);
+  color: #fff;
+  cursor: default;
+}
+.board-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
