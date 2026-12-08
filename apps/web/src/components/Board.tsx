@@ -26,6 +26,8 @@ export interface BoardProps {
   sniff?: { hound: number; cell: number; near?: boolean };
   /** Cells the player may click to move to. */
   targets?: readonly number[];
+  /** Where the player is now: marked "YOU" (on their own screen only). */
+  you?: number;
   /** A planned first step of a dash. */
   planned?: number;
   /** Cells where the Quarry broke cover, published to everyone. */
@@ -133,6 +135,13 @@ export function Board(p: BoardProps) {
           />
         ))}
         {p.planned !== undefined && <circle className="planned" cx={cx(p.planned)} cy={cy(p.planned)} r={10} />}
+        {p.you !== undefined && (
+          <g className="you" style={{ transform: `translate(${cx(p.you)}px, ${cy(p.you)}px)` }}>
+            <circle className="you-ring" r={22} />
+            <circle r={16} />
+            <text y={5}>YOU</text>
+          </g>
+        )}
         {p.hounds?.map((c, i) => (
           <g key={`h${i}`} className="hound" style={{ transform: `translate(${cx(c)}px, ${cy(c)}px)` }}>
             <circle r={18} />

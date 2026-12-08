@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { formatEther } from "ethers";
 import { Play } from "./pages/Play";
@@ -6,7 +6,7 @@ import { Chase } from "./pages/Chase";
 import { Chases } from "./pages/Chases";
 import { Fair } from "./pages/Fair";
 import { Landing } from "./pages/Landing";
-import { exportGuestKey, provider } from "./lib/chain";
+import { exportGuestKey, getFhe, provider } from "./lib/chain";
 import { connectWallet, hasWallet, switchToGuest, useAccount } from "./lib/account";
 import { friendly } from "./lib/errors";
 import { NET } from "./lib/env";
@@ -38,11 +38,23 @@ function AccountChip() {
     return () => clearInterval(t);
   }, [address]);
 
+  const ref = useRef<HTMLDetailsElement>(null);
+  const close = () => ref.current?.removeAttribute("open");
+  // close the menu on a click anywhere else
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) close();
+    };
+    document.addEventListener("click", onDoc);
+    return () => document.removeEventListener("click", onDoc);
+  }, []);
+
   const connect = async () => {
     setConnecting(true);
     setError(undefined);
     try {
       await connectWallet();
+      close();
     } catch (e) {
       setError(friendly(e));
     } finally {
@@ -51,7 +63,7 @@ function AccountChip() {
   };
 
   return (
-    <details className="chip">
+    <details className="chip" ref={ref}>
       <summary>
         {kind === "guest" ? "Guest" : "Wallet"} {address.slice(0, 6)}… ·{" "}
         {bal === undefined ? "…" : Number(bal).toFixed(4)} ETH
@@ -73,7 +85,14 @@ function AccountChip() {
             <p className="fine">
               Playing with your own wallet on {NET.name}. It signs each move, and once to let you read your own den.
             </p>
-            <button onClick={switchToGuest}>Back to the guest key</button>
+            <button
+              onClick={() => {
+                switchToGuest();
+                close();
+              }}
+            >
+              Back to the guest key
+            </button>
           </>
         )}
         {error && <p className="bad">{error}</p>}
@@ -83,6 +102,11 @@ function AccountChip() {
 }
 
 export function App() {
+  // fetch the encryption library and keys in the background, so the first move doesn't wait for them
+  useEffect(() => {
+    const t = setTimeout(() => void getFhe().catch(() => undefined), 800);
+    return () => clearTimeout(t);
+  }, []);
   return (
     <>
       <header className="top">

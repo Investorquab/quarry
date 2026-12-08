@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { DIRS, Dir, HEATH, HOUNDS, label, quarryStep, towards } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory } from "@quarry/client";
@@ -6,6 +6,7 @@ import { TxLink } from "../components/TxLink";
 import { useAccount, type Account } from "../lib/account";
 import { Board, HOUND_LETTERS } from "../components/Board";
 import { useChase } from "../game/useChase";
+import { coach, type CoachLine } from "../game/coach";
 import { NET } from "../lib/env";
 
 const KEYS: Record<string, Dir> = {
@@ -20,20 +21,19 @@ const KEYS: Record<string, Dir> = {
   " ": Dir.HOLD,
 };
 
-/** A link to the transaction on the block explorer; nothing on a local chain, which has none. */
 function Rules({ onStart, busy, account }: { onStart: () => void; busy: boolean; account: Account }) {
   return (
     <section className="intro">
-      <h1>You are the Quarry.</h1>
-      <p className="lede">
-        Three hounds hunt you across the heath for eight rounds. Your position and every move are encrypted: the
-        contract checks each step is legal <em>without seeing it</em>, and nobody else can read where you are.
-      </p>
-      <ol className="rules">
-        <li>Move one cell a turn, or hold. Twice a match you can dash two cells.</li>
-        <li>The hounds move in the open and sniff: a sniff tells them only whether you are within two cells.</li>
-        <li>After rounds 3 and 6 you break cover and everyone sees where you are. Survive round 8 to get away.</li>
+      <h1>Hide from the hounds.</h1>
+      <ol className="rules big">
+        <li>You hide somewhere on the map. Three hounds hunt you.</li>
+        <li>Each round you move one square in secret, then the hounds move.</li>
+        <li>If a hound lands on your square, you&apos;re caught. Survive {HEATH.rounds} rounds and you escape.</li>
       </ol>
+      <p className="lede">
+        <strong>The twist:</strong> your position is encrypted on chain. The hounds, our server and everyone else
+        can&apos;t see you. When the chase ends, the contract proves you never cheated.
+      </p>
       <button className="primary" onClick={onStart} disabled={busy}>
         Start a chase
       </button>
@@ -42,7 +42,38 @@ function Rules({ onStart, busy, account }: { onStart: () => void; busy: boolean;
           ? `No wallet needed: a guest key is made in this browser and topped up with free test gas on ${NET.name}. You can use your own wallet from the top right instead.`
           : `Playing with your wallet ${account.address.slice(0, 6)}…. If it is low on ${NET.name} gas, the faucet tops it up.`}
       </p>
+      <p className="fine">The game explains each new thing as it happens.</p>
     </section>
+  );
+}
+
+/** Seconds since the chase entered its current phase, ticking while the player waits. */
+function useWaited(key: string, waiting: boolean): number {
+  const since = useRef({ key, at: Date.now() });
+  const [, tick] = useState(0);
+  if (since.current.key !== key) since.current = { key, at: Date.now() };
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [waiting]);
+  return Math.floor((Date.now() - since.current.at) / 1000);
+}
+
+function Coach({ line, waited }: { line: CoachLine; waited?: number }) {
+  return (
+    <div className={`coach ${line.tone}`} role="status" aria-live="polite">
+      <strong>{line.title}</strong>
+      <span>{line.body}</span>
+      {line.tone === "wait" && (
+        <span className="fine">
+          {waited !== undefined && waited > 2 ? `${waited} s · ` : ""}
+          {NET.name === "localhost"
+            ? "Local test chain: a second or two."
+            : "On Sepolia this waits for new blocks and Zama's relayer, so it takes a little while."}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -96,24 +127,6 @@ function Record({ history, stepRounds }: { history: MatchHistory; stepRounds: nu
       })}
     </div>
   );
-}
-
-function outcomeText(o: Outcome, round: number): [string, string] {
-  switch (o) {
-    case Outcome.Escaped:
-      return ["You got away.", "Eight rounds and the hounds never landed on you."];
-    case Outcome.Caught:
-      return [
-        `Caught in round ${round}.`,
-        "A hound landed on your cell. The contract proved it without revealing where you were before.",
-      ];
-    case Outcome.QuarryTimedOut:
-      return ["Out of time.", "You did not move before the turn timer ran out."];
-    case Outcome.HoundsTimedOut:
-      return ["The hounds gave up.", "They did not move in time, so the chase ended."];
-    default:
-      return ["", ""];
-  }
 }
 
 /** Remount the game when the player switches between the guest key and their wallet. */
@@ -175,19 +188,8 @@ function Game({ account }: { account: Account }) {
   const covers = history?.rounds.flatMap((r) => (r.cover !== undefined ? [r.cover] : [])) ?? [];
   const ended = m?.phase === Phase.Ended;
 
-  const narration = !m
-    ? ""
-    : m.phase === Phase.QuarryTurn
-      ? dashing
-        ? planned === undefined
-          ? "Dash: pick your first step."
-          : "Dash: now your second step."
-        : "Your move. Hatched cells are everywhere the hounds think you could be."
-      : m.phase === Phase.HoundTurn
-        ? "The hounds are moving and choosing who sniffs…"
-        : m.phase === Phase.Settling
-          ? "Decrypting one bit with a proof: were you caught?"
-          : "";
+  const line = m ? coach({ m, history, at, possible: trail?.possible.size, dashing, planned }) : undefined;
+  const waited = useWaited(`${m?.id}-${m?.round}-${m?.phase}`, line?.tone === "wait");
 
   return (
     <main className="play">
@@ -203,9 +205,9 @@ function Game({ account }: { account: Account }) {
         <>
           <section className="board-col">
             <div className="board-head">
-              <h1>{ended ? outcomeText(m.outcome, m.round)[0] : `Round ${m.round} of ${HEATH.rounds}`}</h1>
-              <p className="sub">{ended ? outcomeText(m.outcome, m.round)[1] : narration}</p>
+              <h1>{ended ? "Chase over" : `Round ${m.round} of ${HEATH.rounds}`}</h1>
             </div>
+            {line && <Coach line={line} waited={waited} />}
             <div className="board">
               <Board
                 map={HEATH}
@@ -216,6 +218,7 @@ function Game({ account }: { account: Account }) {
                 covers={covers}
                 targets={targets}
                 planned={planned}
+                you={ended ? undefined : at}
                 checked={history?.route?.legal}
                 onCell={(c) => go(dirTo(planned ?? at!, c))}
               />
@@ -233,7 +236,7 @@ function Game({ account }: { account: Account }) {
             </div>
           </section>
           <aside>
-            <h2>Rounds · cover breaks after 3 and 6</h2>
+            <h2>Rounds · your square is shown after the starred ones</h2>
             <div className="rounds">
               {Array.from({ length: HEATH.rounds }, (_, i) => i + 1).map((r) => (
                 <div
@@ -322,8 +325,12 @@ function Game({ account }: { account: Account }) {
                 </div>
               ))}
             </div>
-            <h2>Public record</h2>
-            {history && <Record history={history} stepRounds={view.stepRounds} />}
+            {history && (
+              <details className="more">
+                <summary>Public record: what everyone else can see</summary>
+                <Record history={history} stepRounds={view.stepRounds} />
+              </details>
+            )}
           </aside>
         </>
       )}
