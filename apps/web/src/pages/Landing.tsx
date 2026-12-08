@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { HEATH, HOUNDS } from "@quarry/core";
-import { Outcome, readHistory, readMatch, type MatchHistory } from "@quarry/client";
+import { Outcome, quarryContract, readHistory, readMatch, type MatchHistory } from "@quarry/client";
+import type { Contract } from "ethers";
 import { Board } from "../components/Board";
 import { FindQuarry } from "../components/FindQuarry";
 import { TxLink } from "../components/TxLink";
 import { fetchChases, fetchStats, type Stats } from "../lib/api";
-import { readOnlyQuarry } from "../lib/chain";
+import { provider, readOnlyQuarry } from "../lib/chain";
 import { NET } from "../lib/env";
 import { CONTRACT_TESTS, HIDDEN, LINKS, REPO } from "../lib/facts";
 import { HoundBadge, houndName } from "../components/Hound";
@@ -15,33 +16,48 @@ const START = [...HEATH.houndStarts] as [number, number, number];
 const STEP_MS = 600;
 const HOLD_MS = 2500;
 
-/** The newest finished chase whose route was published and checked: the landing page replays it. */
-async function latestVerified(): Promise<MatchHistory | undefined> {
-  const listed = await fetchChases();
-  let ids = listed?.filter((c) => c.routeLegal).map((c) => BigInt(c.id));
-  if (!ids) {
-    const count = Number(await readOnlyQuarry.matchCount());
-    ids = Array.from({ length: Math.min(10, count) }, (_, i) => BigInt(count - i));
-  }
+/** The newest finished chase whose route was published and checked, on `c`, among chase ids `ids`. */
+async function firstVerified(c: Contract, ids: bigint[], fromBlock: number) {
   for (const id of ids.slice(0, 10)) {
-    const m = await readMatch(readOnlyQuarry, id);
+    const m = await readMatch(c, id);
     if (!m.routeChecked || !m.routeLegal) continue;
-    return readHistory(readOnlyQuarry, id, START, NET.fromBlock);
+    return readHistory(c, id, START, fromBlock);
   }
   return undefined;
 }
 
+const newestIds = async (c: Contract) => {
+  const count = Number(await c.matchCount());
+  return Array.from({ length: Math.min(10, count) }, (_, i) => BigInt(count - i));
+};
+
+/**
+ * The chase the landing page replays: the newest checked one on the current contract or, until it
+ * has one, on the previous deploy (said so in the caption).
+ */
+async function latestVerified(): Promise<{ h: MatchHistory; previous: boolean } | undefined> {
+  const listed = await fetchChases();
+  const ids = listed?.filter((c) => c.routeLegal).map((c) => BigInt(c.id)) ?? (await newestIds(readOnlyQuarry));
+  const h = await firstVerified(readOnlyQuarry, ids, NET.fromBlock);
+  if (h) return { h, previous: false };
+  if (!NET.previous) return undefined;
+  const old = quarryContract(NET.previous.quarry, provider);
+  const p = await firstVerified(old, await newestIds(old), NET.previous.fromBlock);
+  return p && { h: p, previous: true };
+}
+
 /** A real chase from the chain, drawing itself on a loop, each step ticked as it is checked. */
 function HeroReplay() {
-  const [h, setH] = useState<MatchHistory | null>();
+  const [found, setFound] = useState<{ h: MatchHistory; previous: boolean } | null>();
+  const h = found?.h;
   const [drawn, setDrawn] = useState(0);
   const route = h?.route ? [h.route.den, ...h.route.cells] : undefined;
   const last = route ? route.length - 1 : 0;
 
   useEffect(() => {
     latestVerified().then(
-      (x) => setH(x ?? null),
-      () => setH(null),
+      (x) => setFound(x ?? null),
+      () => setFound(null),
     );
   }, []);
   useEffect(() => {
@@ -56,13 +72,19 @@ function HeroReplay() {
     <figure className="hero-board">
       <Board map={HEATH} hounds={hounds} route={route} drawn={drawn} checked={route ? drawn : undefined} />
       <figcaption>
-        {h ? (
+        {h && found?.previous ? (
+          <>
+            Chase #{h.id.toString()} on our previous {NET.name} contract,{" "}
+            {h.ended?.outcome === Outcome.Escaped ? "the Quarry got away" : "caught"}: every step checked on chain.{" "}
+            <TxLink hash={h.route?.hash}>The check</TxLink>. Finish a chase and yours plays here.
+          </>
+        ) : h ? (
           <>
             Chase #{h.id.toString()} on {NET.name},{" "}
             {h.ended?.outcome === Outcome.Escaped ? "the Quarry got away" : "caught"}: every step checked on chain.{" "}
             <Link to={`/chase/${h.id}`}>Replay it</Link> · <TxLink hash={h.route?.hash}>the check</TxLink>
           </>
-        ) : h === null ? (
+        ) : found === null ? (
           "No finished chase yet: yours could be the first."
         ) : (
           "Loading a real chase from the chain…"

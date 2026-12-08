@@ -44,12 +44,33 @@ export function contractError(e: unknown): string | undefined {
   }
 }
 
+/** The wallet's own words, from deep inside an error ethers could not read ("could not coalesce error"). */
+function innerMessage(e: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  let found: string | undefined;
+  const walk = (x: unknown) => {
+    if (!x || typeof x !== "object" || seen.has(x)) return;
+    seen.add(x);
+    const o = x as Record<string, unknown>;
+    if (x !== e && typeof o.message === "string" && !/could not coalesce/i.test(o.message)) found = o.message;
+    for (const k of ["error", "info", "cause", "data", "payload"]) walk(o[k]);
+  };
+  walk(e);
+  return found;
+}
+
 /** Plain words for what went wrong, and what happens next. */
 export function friendly(e: unknown): string {
   const name = contractError(e);
   if (name) return REASONS[name] ?? `The contract refused it (${name}).`;
   const err = e as { shortMessage?: string; message?: string } | undefined;
-  const msg = String(err?.shortMessage ?? err?.message ?? e);
+  let msg = String(err?.shortMessage ?? err?.message ?? e);
+  if (/could not coalesce/i.test(msg)) {
+    const inner = innerMessage(e);
+    msg = inner
+      ? `Your wallet refused it: ${inner}`
+      : "Your wallet refused the transaction without saying why. Try again, or play with the guest key from the wallet menu.";
+  }
   if (/insufficient funds/i.test(msg)) return "Out of test gas. Asking the faucet for more; try again in a moment.";
   if (/user rejected|user denied|rejected the request/i.test(msg)) return "You cancelled it in your wallet.";
   if (/relayer|gateway|fetch failed|Failed to fetch/i.test(msg))

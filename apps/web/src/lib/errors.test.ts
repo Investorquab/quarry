@@ -19,4 +19,17 @@ describe("friendly", () => {
     expect(friendly(e)).toMatch(/turn is already over/);
     expect(friendly({ data: new Interface(QUARRY_ABI).encodeErrorResult("NoDashesLeft", []) })).toMatch(/no dashes/);
   });
+  it("shows the wallet's own words when ethers can't read its error", () => {
+    const e = {
+      shortMessage: "could not coalesce error",
+      error: { code: -32603, message: "Internal JSON-RPC error.", data: { message: "nonce too low" } },
+    };
+    expect(friendly(e)).toBe("Your wallet refused it: nonce too low");
+    expect(friendly({ shortMessage: "could not coalesce error", error: { code: -32000 } })).toMatch(
+      /without saying why/,
+    );
+    expect(
+      friendly({ shortMessage: "could not coalesce error", error: { message: "User denied transaction" } }),
+    ).toMatch(/cancelled/);
+  });
 });

@@ -3,7 +3,6 @@ import { HEATH, type Trail } from "@quarry/core";
 import {
   Decryptor,
   NO_SNIFF,
-  lowFees,
   quarryContract,
   readHistory,
   readMatch,
@@ -12,7 +11,7 @@ import {
   type MatchState,
 } from "@quarry/client";
 import type { Account } from "../lib/account";
-import { confirm, getFhe, provider, readOnlyQuarry } from "../lib/chain";
+import { confirm, getFhe, provider, readOnlyQuarry, send as sendTx } from "../lib/chain";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
 import { ensureGas } from "../lib/gas";
@@ -101,7 +100,7 @@ export function useHunt(account: Account, id: bigint) {
         );
         setStatus({ kind: "busy", text: "Sending the hounds…" });
         const who = sniffer >= 0 && sniffer < 3 ? sniffer : NO_SNIFF;
-        const tx = await contract.current.houndTurn(id, cells, who, await lowFees(provider));
+        const tx = await sendTx(contract.current, "houndTurn", id, cells, who);
         await confirm(tx);
         setStatus({ kind: "idle" });
         await refresh();

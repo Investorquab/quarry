@@ -7,6 +7,8 @@ export interface NetworkInfo {
   explorer?: string;
   quarry: string;
   fromBlock: number;
+  /** An earlier deploy whose finished chases can still be replayed while the current one has none. */
+  previous?: { quarry: string; fromBlock: number };
 }
 
 export const SEPOLIA: NetworkInfo = {
@@ -16,6 +18,7 @@ export const SEPOLIA: NetworkInfo = {
   explorer: "https://sepolia.etherscan.io",
   quarry: DEPLOYMENTS.sepolia?.address ?? "",
   fromBlock: DEPLOYMENTS.sepolia?.fromBlock ?? 0,
+  previous: { quarry: "0x9CD7Fbc06fba7A53C45B3a0B310448624D2A272a", fromBlock: 12293094 },
 };
 
 /** A local Hardhat node with the FHEVM mock; the address is the first deploy from the default account. */

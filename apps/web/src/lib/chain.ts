@@ -1,5 +1,5 @@
-import { JsonRpcProvider, Wallet, type HDNodeWallet } from "ethers";
-import { quarryContract, type Fhe } from "@quarry/client";
+import { JsonRpcProvider, Wallet, type Contract, type HDNodeWallet, type Signer } from "ethers";
+import { lowFees, quarryContract, type Fhe } from "@quarry/client";
 import { NET } from "./env";
 
 const KEY = "quarry.guest.v1";
@@ -18,6 +18,22 @@ export async function confirm(tx: { hash: string }) {
   if (!rc) throw new Error("The transaction was not confirmed in time.");
   if (rc.status === 0) throw new Error("The transaction was reverted.");
   return rc;
+}
+
+/**
+ * Send a contract call with fees and the gas limit worked out on our own RPC. A browser wallet
+ * then only has to sign: some wallets estimate FHE calls badly through their own node and fail
+ * with replies ethers can't read ("could not coalesce error"). A revert shows up here instead,
+ * with the contract's own reason.
+ */
+export async function send(c: Contract, fn: string, ...args: unknown[]) {
+  const from = await (c.runner as Signer).getAddress();
+  const data = c.interface.encodeFunctionData(fn, args);
+  const [fees, gas] = await Promise.all([
+    lowFees(provider),
+    provider.estimateGas({ from, to: await c.getAddress(), data }),
+  ]);
+  return c.getFunction(fn)(...args, { ...fees, gasLimit: (gas * 6n) / 5n });
 }
 
 /**

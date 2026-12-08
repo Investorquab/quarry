@@ -7,7 +7,6 @@ import {
   Phase,
   encryptPack,
   pickFromPack,
-  lowFees,
   publicDecrypt,
   quarryContract,
   readHistory,
@@ -17,7 +16,7 @@ import {
   type MatchHistory,
   type MatchState,
 } from "@quarry/client";
-import { confirm, getFhe, provider, readOnlyQuarry } from "../lib/chain";
+import { confirm, getFhe, provider, readOnlyQuarry, send } from "../lib/chain";
 import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
 import { NET } from "../lib/env";
@@ -259,12 +258,7 @@ export function useChase(account: Account) {
     const settleMyself = async (m: MatchState) => {
       settlingSince.current = Date.now();
       const r = await roundResult(m);
-      const tx = await contractRef.current.settleRound(
-        m.id,
-        r.abiEncodedClearValues,
-        r.decryptionProof,
-        await lowFees(provider),
-      );
+      const tx = await send(contractRef.current, "settleRound", m.id, r.abiEncodedClearValues, r.decryptionProof);
       await confirm(tx);
     };
     const loop = async () => {
@@ -299,7 +293,7 @@ export function useChase(account: Account) {
         await getFhe();
         setStatus({ kind: "busy", text: "Drawing your den with on-chain randomness…" });
         const c = contractRef.current;
-        const rc = await confirm(await c.createMatch(hunter ?? ZeroAddress, await lowFees(provider)));
+        const rc = await confirm(await send(c, "createMatch", hunter ?? ZeroAddress));
         const ev = rc.logs.map((l) => c.interface.parseLog(l)).find((e) => e?.name === "MatchCreated");
         const id: bigint = ev!.args.matchId;
         localStorage.setItem(matchKey(walletRef.current.address), id.toString());
@@ -348,33 +342,34 @@ export function useChase(account: Account) {
         );
         setStatus({ kind: "busy", text: "Sending it to the contract, which checks it without seeing it…" });
         const c = contractRef.current;
-        const fees = await lowFees(provider);
         const m = view.m;
         // the last round is still waiting for its result: settle it in the same transaction
         // (if someone else settles it first, the contract just makes the move)
         const pending = m?.phase === Phase.Settling ? await roundResult(m) : undefined;
         const tx = pending
           ? dirs.length > 1
-            ? await c.settleAndDash(
+            ? await send(
+                c,
+                "settleAndDash",
                 id,
                 pending.abiEncodedClearValues,
                 pending.decryptionProof,
                 enc.handles[0],
                 enc.handles[1],
                 enc.proof,
-                fees,
               )
-            : await c.settleAndMove(
+            : await send(
+                c,
+                "settleAndMove",
                 id,
                 pending.abiEncodedClearValues,
                 pending.decryptionProof,
                 enc.handles[0],
                 enc.proof,
-                fees,
               )
           : dirs.length > 1
-            ? await c.dash(id, enc.handles[0], enc.handles[1], enc.proof, fees)
-            : await c.move(id, enc.handles[0], enc.proof, fees);
+            ? await send(c, "dash", id, enc.handles[0], enc.handles[1], enc.proof)
+            : await send(c, "move", id, enc.handles[0], enc.proof);
         await confirm(tx);
         // show the new turn before unlocking the controls, so a second click can't land in a finished turn
         patch({ movedRound: m && (pending ? m.round + 1 : m.round) });
