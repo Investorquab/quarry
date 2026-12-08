@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { parseEther } from "ethers";
+import { HEATH, distances, manhattan } from "@quarry/core";
+import { Outcome, Phase, linkHounds, type MatchHistory, type MatchState } from "@quarry/client";
+import { DripLimiter } from "../src/drip.js";
+import { decideTurn } from "../src/house.js";
+import { median } from "../src/stats.js";
+
+const A = "0x1111111111111111111111111111111111111111";
+const B = "0x2222222222222222222222222222222222222222";
+const HOUR = 60 * 60 * 1000;
+
+describe("DripLimiter", () => {
+  const make = (cap = "0.05") => {
+    let t = 1_000 * HOUR;
+    const l = new DripLimiter(parseEther("0.003"), parseEther(cap), () => t);
+    return { l, advance: (ms: number) => (t += ms) };
+  };
+
+  it("funds a new address once a day", () => {
+    const { l, advance } = make();
+    expect(l.check(A, "ip1").ok).toBe(true);
+    l.record(A, "ip1");
+    expect(l.check(A, "ip2")).toEqual({ ok: false, reason: "this address was funded today" });
+    advance(25 * HOUR);
+    expect(l.check(A, "ip2").ok).toBe(true);
+  });
+
+  it("funds one address per network a day", () => {
+    const { l } = make();
+    l.record(A, "ip1");
+    expect(l.check(B, "ip1")).toEqual({ ok: false, reason: "this network was funded today" });
+    expect(l.check(B, "ip2").ok).toBe(true);
+  });
+
+  it("stops at the daily cap and starts again the next day", () => {
+    const { l, advance } = make("0.006");
+    l.record(A, "ip1");
+    l.record(B, "ip2");
+    expect(l.check("0x3333333333333333333333333333333333333333", "ip3")).toEqual({
+      ok: false,
+      reason: "today's gas is used up",
+    });
+    advance(24 * HOUR);
+    expect(l.check("0x3333333333333333333333333333333333333333", "ip3").ok).toBe(true);
+  });
+
+  it("rejects something that is not an address", () => {
+    expect(make().l.check("0x123", "ip").ok).toBe(false);
+  });
+});
+
+describe("median", () => {
+  it("handles empty, odd and even lists", () => {
+    expect(median([])).toBeNull();
+    expect(median([5, 1, 3])).toBe(3);
+    expect(median([4, 1, 3, 2])).toBe(2.5);
+  });
+});
+
+describe("decideTurn", () => {
+  const dist = distances(HEATH);
+  const start = [...HEATH.houndStarts] as [number, number, number];
+  const state = (over: Partial<MatchState> = {}): MatchState => ({
+    id: 1n,
+    quarry: A,
+    hounds: B,
+    phase: Phase.HoundTurn,
+    outcome: Outcome.None,
+    round: 1,
+    dashesLeft: 2,
+    houndCells: start,
+    lastAction: 0,
+    routeChecked: false,
+    routeLegal: false,
+    pos: "0x",
+    den: "0x",
+    caught: "0x",
+    coverPos: "0x",
+    ...over,
+  });
+
+  it("moves every hound at most two steps and picks a valid sniffer", () => {
+    const h: MatchHistory = linkHounds({ id: 1n, rounds: [{ round: 1, dashed: false, txs: [] }] }, start);
+    const t = decideTurn(HEATH, dist, state(), h, new Map());
+    t.cells.forEach((c, i) => expect(manhattan(c, start[i])).toBeLessThanOrEqual(2));
+    expect([0, 1, 2, 255]).toContain(t.sniffer);
+  });
+
+  it("closes in on a Quarry whose cover broke", () => {
+    const cells: [number, number, number] = [26, 30, 44 - 1];
+    const h: MatchHistory = linkHounds(
+      {
+        id: 1n,
+        rounds: [
+          { round: 1, dashed: false, houndsAfter: cells, sniffer: 255, caught: false, cover: 56, txs: [] },
+          { round: 2, dashed: false, txs: [] },
+        ],
+      },
+      start,
+    );
+    const t = decideTurn(HEATH, dist, state({ round: 2, houndCells: cells }), h, new Map());
+    const before = Math.min(...cells.map((c) => dist[c][56]));
+    const after = Math.min(...t.cells.map((c) => dist[c][56]));
+    expect(after).toBeLessThan(before);
+  });
+});

@@ -1,0 +1,120 @@
+import type { Contract, EventLog, Log, Provider } from "ethers";
+
+/** Live counts from contract events: the proof numbers on the landing page. */
+export interface Stats {
+  chases: number;
+  finished: number;
+  escaped: number;
+  caught: number;
+  /** Secret steps the contract checked without seeing them (a dash counts two). */
+  movesChecked: number;
+  roundsSettled: number;
+  /** Proofs verified on chain: one per settled round plus one per published route. */
+  proofsVerified: number;
+  routesVerified: number;
+  /** Routes whose replay found an illegal step. Should stay 0. */
+  routeMismatches: number;
+  /** Median seconds from the Quarry's move to the round's settlement, over recent rounds. */
+  medianRoundSeconds: number | null;
+  updatedAt: number;
+  block: number;
+}
+
+const OUTCOME_ESCAPED = 1;
+const OUTCOME_CAUGHT = 2;
+const CHUNK = 9_000;
+
+function isEventLog(l: Log | EventLog): l is EventLog {
+  return "args" in l;
+}
+
+export function median(xs: number[]): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+export class StatsIndexer {
+  private next: number;
+  private blockTime = new Map<number, number>();
+  private moveTime = new Map<string, number>();
+  private roundSeconds: number[] = [];
+  readonly stats: Stats = {
+    chases: 0,
+    finished: 0,
+    escaped: 0,
+    caught: 0,
+    movesChecked: 0,
+    roundsSettled: 0,
+    proofsVerified: 0,
+    routesVerified: 0,
+    routeMismatches: 0,
+    medianRoundSeconds: null,
+    updatedAt: 0,
+    block: 0,
+  };
+
+  constructor(
+    readonly contract: Contract,
+    readonly provider: Provider,
+    fromBlock: number,
+  ) {
+    this.next = fromBlock;
+  }
+
+  private async time(block: number): Promise<number> {
+    let t = this.blockTime.get(block);
+    if (t === undefined) {
+      t = (await this.provider.getBlock(block))?.timestamp ?? 0;
+      this.blockTime.set(block, t);
+    }
+    return t;
+  }
+
+  /** Read new events since the last call, in chunks public RPCs accept. */
+  async update(): Promise<Stats> {
+    const head = await this.provider.getBlockNumber();
+    while (this.next <= head) {
+      const to = Math.min(head, this.next + CHUNK);
+      const logs = (await this.contract.queryFilter("*", this.next, to)).filter(isEventLog);
+      logs.sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index);
+      for (const e of logs) await this.apply(e);
+      this.next = to + 1;
+    }
+    this.stats.medianRoundSeconds = median(this.roundSeconds.slice(-200));
+    this.stats.updatedAt = Date.now();
+    this.stats.block = head;
+    return this.stats;
+  }
+
+  private async apply(e: EventLog) {
+    const s = this.stats;
+    switch (e.eventName) {
+      case "MatchCreated":
+        s.chases++;
+        break;
+      case "QuarryMoved":
+        s.movesChecked += e.args.dashed ? 2 : 1;
+        this.moveTime.set(`${e.args.matchId}:${e.args.round}`, await this.time(e.blockNumber));
+        break;
+      case "RoundSettled": {
+        s.roundsSettled++;
+        s.proofsVerified++;
+        const moved = this.moveTime.get(`${e.args.matchId}:${e.args.round}`);
+        if (moved !== undefined) this.roundSeconds.push((await this.time(e.blockNumber)) - moved);
+        break;
+      }
+      case "MatchEnded":
+        s.finished++;
+        if (Number(e.args.outcome) === OUTCOME_ESCAPED) s.escaped++;
+        if (Number(e.args.outcome) === OUTCOME_CAUGHT) s.caught++;
+        break;
+      case "RouteChecked":
+        s.routesVerified++;
+        s.proofsVerified++;
+        if (!e.args.legal) s.routeMismatches++;
+        break;
+    }
+  }
+}

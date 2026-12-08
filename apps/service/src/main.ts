@@ -1,0 +1,72 @@
+import { JsonRpcProvider, Wallet, formatEther } from "ethers";
+import { HEATH } from "@quarry/core";
+import { Decryptor, quarryContract } from "@quarry/client";
+import { loadConfig } from "./config.js";
+import { Drip, DripLimiter } from "./drip.js";
+import { createFhe } from "./fhe.js";
+import { House } from "./house.js";
+import { makeServer } from "./server.js";
+import { StatsIndexer } from "./stats.js";
+
+async function loop(name: string, ms: number, f: () => Promise<unknown>) {
+  for (;;) {
+    try {
+      await f();
+    } catch (e) {
+      console.error(`[${name}]`, (e as Error).message?.slice(0, 300));
+    }
+    await new Promise((r) => setTimeout(r, ms));
+  }
+}
+
+async function main() {
+  const cfg = loadConfig();
+  // no response cache: the house sends transactions back to back and must see fresh nonces and state
+  const provider = new JsonRpcProvider(cfg.rpcUrl, cfg.net.chainId, { cacheTimeout: -1, staticNetwork: true });
+  const house = new Wallet(cfg.houseKey, provider);
+  const dripWallet = cfg.dripKey === cfg.houseKey ? house : new Wallet(cfg.dripKey, provider);
+  const contract = quarryContract(cfg.quarry, house);
+
+  const onChainHouse: string = await contract.house();
+  if (onChainHouse.toLowerCase() !== house.address.toLowerCase()) {
+    throw new Error(`HOUSE_PRIVATE_KEY is ${house.address} but the contract's house is ${onChainHouse}`);
+  }
+
+  const fhe = await createFhe(cfg.net, cfg.rpcUrl, provider);
+  const houseBot = new House({
+    map: HEATH,
+    contract,
+    provider,
+    fhe,
+    decryptor: new Decryptor(fhe, cfg.quarry, house),
+    house: house.address,
+    fromBlock: cfg.net.fromBlock,
+    turnTimeout: Number(await contract.turnTimeout()),
+  });
+  const stats = new StatsIndexer(contract, provider, cfg.net.fromBlock);
+  const drip = new Drip(dripWallet, new DripLimiter(cfg.dripAmount, cfg.dripDailyCap));
+
+  const server = makeServer({
+    drip,
+    stats,
+    corsOrigin: cfg.corsOrigin,
+    trustProxy: cfg.trustProxy,
+    health: async () => ({
+      ok: true,
+      chain: cfg.net.name,
+      quarry: cfg.quarry,
+      house: house.address,
+      houseBalance: formatEther(await provider.getBalance(house.address)),
+      statsBlock: stats.stats.block,
+    }),
+  });
+  server.listen(cfg.port, () => console.log(`[service] ${cfg.net.name} ${cfg.quarry} on :${cfg.port}`));
+
+  void loop("house", cfg.pollMs, () => houseBot.tick());
+  void loop("stats", Math.max(cfg.pollMs, 10_000), () => stats.update());
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

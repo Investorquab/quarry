@@ -1,0 +1,31 @@
+{
+  "name": "@quarry/service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Quarry's house hounds, gas drip for guest players, and a small stats API",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.scripts.json",
+    "test": "vitest run",
+    "start": "node dist/main.js",
+    "dev": "tsx src/main.ts",
+    "e2e": "tsx scripts/e2e-local.ts",
+    "lint": "prettier --check src test scripts --ignore-path ../../.prettierignore"
+  },
+  "dependencies": {
+    "@fhevm/mock-utils": "0.4.2",
+    "@quarry/client": "workspace:*",
+    "@quarry/core": "workspace:*",
+    "@zama-fhe/relayer-sdk": "0.4.1",
+    "ethers": "^6.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "prettier": "^3.4.0"
+  }
+}

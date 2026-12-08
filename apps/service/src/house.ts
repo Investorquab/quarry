@@ -1,0 +1,165 @@
+import type { Contract, Provider } from "ethers";
+import { distances, planHoundTurn, type GameMap } from "@quarry/core";
+import {
+  Decryptor,
+  NO_SNIFF,
+  Phase,
+  lowFees,
+  publicDecrypt,
+  readHistory,
+  readMatch,
+  trailFrom,
+  type Fhe,
+  type MatchHistory,
+  type MatchState,
+} from "@quarry/client";
+
+export interface HouseTurn {
+  cells: [number, number, number];
+  sniffer: number;
+}
+
+/**
+ * The house hounds' move: plan from the public history and the house's own sniff answers only.
+ * The hounds never see the Quarry's position; `trailFrom` is exactly what the rules let them know.
+ */
+export function decideTurn(
+  map: GameMap,
+  dist: number[][],
+  m: MatchState,
+  history: MatchHistory,
+  sniffs: ReadonlyMap<number, boolean>,
+): HouseTurn {
+  const trail = trailFrom(map, history, sniffs);
+  const plan = planHoundTurn(map, dist, m.houndCells, trail);
+  return { cells: plan.cells, sniffer: plan.sniffer < 0 ? NO_SNIFF : plan.sniffer };
+}
+
+export interface HouseOptions {
+  map: GameMap;
+  contract: Contract;
+  provider: Provider;
+  fhe: Fhe;
+  decryptor: Decryptor;
+  house: string;
+  fromBlock: number;
+  turnTimeout: number;
+  log?: (msg: string) => void;
+}
+
+/**
+ * Runs the house hounds and keeps every match moving:
+ * - takes the hounds' turn in matches the house controls;
+ * - settles any round waiting for its public result (anyone may, so players never wait on a human);
+ * - publishes and checks the route of every finished match;
+ * - ends matches abandoned past the turn timeout.
+ * Transactions go out one at a time from one key, so nonces never collide.
+ */
+export class House {
+  readonly dist: number[][];
+  private sniffs = new Map<string, boolean>();
+  private active = new Set<bigint>();
+  private scanned = 0n;
+  private starts?: [number, number, number];
+
+  constructor(readonly o: HouseOptions) {
+    this.dist = distances(o.map);
+  }
+
+  private log(msg: string) {
+    (this.o.log ?? console.log)(`[house] ${msg}`);
+  }
+
+  async tick(): Promise<void> {
+    const c = this.o.contract;
+    this.starts ??= (await c.getHoundStarts()).map(Number) as [number, number, number];
+    const count: bigint = await c.matchCount();
+    for (let id = this.scanned + 1n; id <= count; id++) this.active.add(id);
+    this.scanned = count;
+    for (const id of [...this.active]) {
+      try {
+        const done = await this.step(id);
+        if (done) this.active.delete(id);
+      } catch (e) {
+        this.log(`match ${id}: ${(e as Error).message?.slice(0, 200)}`);
+      }
+    }
+  }
+
+  /** Do whatever the match is waiting for. Returns true once there is nothing left to do. */
+  async step(id: bigint): Promise<boolean> {
+    const m = await readMatch(this.o.contract, id);
+    switch (m.phase) {
+      case Phase.HoundTurn:
+        if (m.hounds.toLowerCase() === this.o.house.toLowerCase()) await this.houndTurn(m);
+        else await this.maybeTimeout(m);
+        return false;
+      case Phase.QuarryTurn:
+        await this.maybeTimeout(m);
+        return false;
+      case Phase.Settling:
+        await this.settle(m);
+        return false;
+      case Phase.Ended:
+        if (m.routeChecked) return true;
+        await this.publishRoute(m);
+        return true;
+      default:
+        return true;
+    }
+  }
+
+  private async send(what: string, tx: Promise<{ wait(): Promise<unknown>; hash: string }>) {
+    const sent = await tx;
+    await sent.wait();
+    this.log(`${what} ${sent.hash}`);
+  }
+
+  async houndTurn(m: MatchState) {
+    const history = await readHistory(this.o.contract, m.id, this.starts!, this.o.fromBlock);
+    const sniffs = new Map<number, boolean>();
+    for (const r of history.rounds) {
+      if (!r.sniffHandle) continue;
+      const key = `${m.id}:${r.round}`;
+      if (!this.sniffs.has(key)) {
+        const v = await this.o.decryptor.decryptOne(r.sniffHandle);
+        if (typeof v === "boolean") this.sniffs.set(key, v);
+      }
+      const v = this.sniffs.get(key);
+      if (v !== undefined) sniffs.set(r.round, v);
+    }
+    const turn = decideTurn(this.o.map, this.dist, m, history, sniffs);
+    const fees = await lowFees(this.o.provider);
+    await this.send(
+      `match ${m.id} round ${m.round}: hounds to ${turn.cells.join(",")} sniff ${turn.sniffer}`,
+      this.o.contract.houndTurn(m.id, turn.cells, turn.sniffer, fees),
+    );
+  }
+
+  async settle(m: MatchState) {
+    const cover = this.o.map.coverRounds.includes(m.round);
+    const r = await publicDecrypt(this.o.fhe, cover ? [m.caught, m.coverPos] : [m.caught]);
+    const fees = await lowFees(this.o.provider);
+    await this.send(
+      `match ${m.id} round ${m.round}: settled`,
+      this.o.contract.settleRound(m.id, r.abiEncodedClearValues, r.decryptionProof, fees),
+    );
+  }
+
+  async publishRoute(m: MatchState) {
+    const steps: string[] = await this.o.contract.getStepHandles(m.id);
+    const r = await publicDecrypt(this.o.fhe, [m.den, ...steps]);
+    const fees = await lowFees(this.o.provider);
+    await this.send(
+      `match ${m.id}: route published`,
+      this.o.contract.publishRoute(m.id, r.abiEncodedClearValues, r.decryptionProof, fees),
+    );
+  }
+
+  async maybeTimeout(m: MatchState) {
+    const block = await this.o.provider.getBlock("latest");
+    if (!block || block.timestamp <= m.lastAction + this.o.turnTimeout) return;
+    const fees = await lowFees(this.o.provider);
+    await this.send(`match ${m.id}: timed out`, this.o.contract.claimTimeout(m.id, fees));
+  }
+}

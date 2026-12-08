@@ -1,0 +1,61 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { Drip } from "./drip.js";
+import type { StatsIndexer } from "./stats.js";
+
+export interface ServerDeps {
+  drip: Drip;
+  stats: StatsIndexer;
+  health: () => Promise<Record<string, unknown>>;
+  corsOrigin: string;
+  trustProxy: boolean;
+}
+
+const MAX_BODY = 1024;
+
+function clientIp(req: IncomingMessage, trustProxy: boolean): string {
+  const fwd = req.headers["x-forwarded-for"];
+  if (trustProxy && typeof fwd === "string" && fwd) return fwd.split(",")[0].trim();
+  return req.socket.remoteAddress ?? "unknown";
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let body = "";
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > MAX_BODY) throw new Error("body too large");
+  }
+  const v = JSON.parse(body || "{}");
+  return v && typeof v === "object" ? v : {};
+}
+
+/** A small JSON API: GET /api/health, GET /api/stats, POST /api/drip {address}. */
+export function makeServer(d: ServerDeps): Server {
+  const send = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, {
+      "content-type": "application/json",
+      "access-control-allow-origin": d.corsOrigin,
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type",
+      "cache-control": "no-store",
+    });
+    res.end(JSON.stringify(body));
+  };
+
+  return createServer(async (req, res) => {
+    try {
+      const path = (req.url ?? "/").split("?")[0];
+      if (req.method === "OPTIONS") return send(res, 204, null);
+      if (req.method === "GET" && path === "/api/health") return send(res, 200, await d.health());
+      if (req.method === "GET" && path === "/api/stats") return send(res, 200, d.stats.stats);
+      if (req.method === "POST" && path === "/api/drip") {
+        const { address } = await readJson(req);
+        if (typeof address !== "string") return send(res, 400, { ok: false, reason: "address required" });
+        const out = await d.drip.request(address, clientIp(req, d.trustProxy));
+        return send(res, out.ok ? 200 : out.reason === "not an address" ? 400 : 429, out);
+      }
+      send(res, 404, { error: "not found" });
+    } catch (e) {
+      send(res, 500, { error: (e as Error).message?.slice(0, 200) });
+    }
+  });
+}

@@ -1,0 +1,40 @@
+import { LOCALHOST, SEPOLIA, type NetworkInfo } from "@quarry/client";
+import { parseEther } from "ethers";
+
+/** Hardhat's first default account: a publicly known key, used only against a local node. */
+const LOCAL_HOUSE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+
+export interface Config {
+  net: NetworkInfo;
+  rpcUrl: string;
+  quarry: string;
+  houseKey: string;
+  dripKey: string;
+  dripAmount: bigint;
+  dripDailyCap: bigint;
+  port: number;
+  corsOrigin: string;
+  trustProxy: boolean;
+  pollMs: number;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const net = env.CHAIN === "localhost" ? LOCALHOST : SEPOLIA;
+  const houseKey = env.HOUSE_PRIVATE_KEY || (net.name === "localhost" ? LOCAL_HOUSE_KEY : "");
+  if (!houseKey) throw new Error("HOUSE_PRIVATE_KEY is required");
+  const quarry = env.QUARRY_ADDRESS || net.quarry;
+  if (!quarry) throw new Error("QUARRY_ADDRESS is required");
+  return {
+    net,
+    rpcUrl: env.RPC_URL || net.rpcUrl,
+    quarry,
+    houseKey,
+    dripKey: env.DRIP_PRIVATE_KEY || houseKey,
+    dripAmount: parseEther(env.DRIP_AMOUNT_ETH || "0.003"),
+    dripDailyCap: parseEther(env.DRIP_DAILY_CAP_ETH || "0.05"),
+    port: Number(env.PORT || 8787),
+    corsOrigin: env.CORS_ORIGIN || "*",
+    trustProxy: env.TRUST_PROXY === "1",
+    pollMs: Number(env.POLL_MS || (net.name === "localhost" ? 1000 : 4000)),
+  };
+}
