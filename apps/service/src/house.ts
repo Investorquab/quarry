@@ -65,6 +65,9 @@ const EARLY_CALLS = new Set(["move", "dash", "settleAndMove", "settleAndDash"]);
 /** Gas limit for an early hound turn, which can't be estimated before the move lands (Sepolia turns have needed over 1.1M). */
 const EARLY_GAS = 2_200_000n;
 
+/** How long an early hound turn keeps the turn to itself before the normal loop may take it. */
+const EARLY_CLAIM_MS = 30_000;
+
 /** Longest one match's step may take (a hound turn, its receipt, the settlement) before the house moves on. */
 const STEP_TIMEOUT_MS = 120_000;
 
@@ -293,19 +296,21 @@ export class House {
     const dashed = call.name === "dash" || call.name === "settleAndDash";
     let round = m.round;
     let cover: number | undefined;
-    if (settles) {
-      if (m.phase !== Phase.Settling) return "nothing to settle";
+    // the round may already be settled (by the house, or a lagging read): then the move is just a move
+    const settling = settles && m.phase === Phase.Settling;
+    if (settles && !settling && m.phase !== Phase.QuarryTurn) return "not the player's turn";
+    if (settling) {
       const clear: string = call.args[1];
       if (BigInt(dataSlice(clear, 0, 32)) !== 0n) return "caught";
       if (m.round >= this.o.map.rounds) return "last round";
       if (this.o.map.coverRounds.includes(m.round)) cover = Number(BigInt(dataSlice(clear, 32, 64)));
       round = m.round + 1;
-    } else if (m.phase !== Phase.QuarryTurn) return "not the player's turn";
+    } else if (!settles && m.phase !== Phase.QuarryTurn) return "not the player's turn";
     const key = `${id}:${round}:${Phase.HoundTurn}`;
     if (this.acted.has(key)) return "already acted";
 
     const history = await readHistory(this.o.contract, id, this.starts!, this.o.fromBlock);
-    if (settles) {
+    if (settling) {
       const r = history.rounds.find((x) => x.round === m.round);
       if (!r) return "history behind";
       r.caught = false;
@@ -318,6 +323,10 @@ export class House {
     const sniffs = await this.sniffsFor(m, history);
     const turn = decideTurn(this.o.map, this.dist, { ...m, round, phase: Phase.HoundTurn }, history, sniffs);
     this.acted.set(key, Date.now());
+    // the claim on this turn is short: if the early turn hasn't landed in 30 s, whatever the reason,
+    // the normal loop may take the turn (it checks the chain first, so it never moves the hounds twice)
+    const release = setTimeout(() => this.acted.get(key) === claimed && this.acted.delete(key), EARLY_CLAIM_MS);
+    const claimed = this.acted.get(key);
     try {
       await this.send(
         `match ${id} round ${round}: hounds to ${turn.cells.join(",")} sniff ${turn.sniffer} (early)`,
@@ -329,6 +338,8 @@ export class House {
     } catch (e) {
       this.acted.delete(key); // landed before the move: the normal loop takes the turn
       throw e;
+    } finally {
+      clearTimeout(release);
     }
   }
 

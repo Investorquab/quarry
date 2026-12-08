@@ -1,4 +1,4 @@
-import { JsonRpcProvider, Wallet, formatEther } from "ethers";
+import { FetchRequest, JsonRpcProvider, Wallet, formatEther } from "ethers";
 import { HEATH } from "@quarry/core";
 import { Decryptor, quarryContract } from "@quarry/client";
 import { loadConfig } from "./config.js";
@@ -22,7 +22,10 @@ async function loop(name: string, ms: number, f: () => Promise<unknown>) {
 async function main() {
   const cfg = loadConfig();
   // no response cache: the house sends transactions back to back and must see fresh nonces and state
-  const provider = new JsonRpcProvider(cfg.rpcUrl, cfg.net.chainId, { cacheTimeout: -1, staticNetwork: true });
+  // every RPC request gets 20 s: ethers' default is five minutes, long enough to stall a chase
+  const rpc = new FetchRequest(cfg.rpcUrl);
+  rpc.timeout = 20_000;
+  const provider = new JsonRpcProvider(rpc, cfg.net.chainId, { cacheTimeout: -1, staticNetwork: true });
   // receipts and new blocks every second: the player waits on each of the house's transactions
   provider.pollingInterval = cfg.net.name === "localhost" ? 250 : 1000;
   const house = new Wallet(cfg.houseKey, provider);
