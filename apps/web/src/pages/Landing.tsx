@@ -257,7 +257,7 @@ export function Landing() {
         </div>
         <p className="fine">Illustrations, drawn with the real map and the real board.</p>
         <h3>The rules</h3>
-        <table className="hidden-table rules">
+        <table className="hidden-table rules pairs">
           <tbody>
             {RULES.map(([k, v]) => (
               <tr key={k}>
@@ -372,7 +372,7 @@ export function Landing() {
           </a>
           .
         </p>
-        <table className="hidden-table">
+        <table className="hidden-table pairs">
           <tbody>
             {TESTS.map(([k, v]) => (
               <tr key={k}>
@@ -407,7 +407,7 @@ export function Landing() {
           and what each one is for.
         </p>
         <div className="table-wrap">
-          <table className="hidden-table ops">
+          <table className="hidden-table ops pairs">
             <tbody>
               {FHE_OPS.map((o) => (
                 <tr key={o.op}>

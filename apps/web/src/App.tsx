@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { formatEther } from "ethers";
 import { Play } from "./pages/Play";
 import { Chase } from "./pages/Chase";
@@ -148,13 +148,25 @@ function AccountChip() {
 
 /** The game's own pages: Play now opens these, with the in-game navigation and the account. */
 function GameHeader() {
+  const [menu, setMenu] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => setMenu(false), [pathname]);
   return (
     <header className="top">
       <Link to="/" className="logo">
         <Logo />
         Quarry
       </Link>
-      <nav>
+      <button
+        className="menu-btn"
+        aria-expanded={menu}
+        aria-controls="main-nav"
+        aria-label="Menu"
+        onClick={() => setMenu(!menu)}
+      >
+        {menu ? "✕" : "☰"}
+      </button>
+      <nav id="main-nav" className={menu ? "open" : ""} onClick={() => setMenu(false)}>
         <NavLink to="/play">Play</NavLink>
         <NavLink to="/hunt">Challenge a friend</NavLink>
         <NavLink to="/chases">Chases</NavLink>
