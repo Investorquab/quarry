@@ -71,7 +71,16 @@ function HeroReplay() {
   const hounds = h?.rounds[round - 1]?.houndsBefore ?? START;
   return (
     <figure className="hero-board">
-      <BoardView sway map={HEATH} hounds={hounds} route={route} drawn={drawn} checked={route ? drawn : undefined} />
+      <BoardView
+        sway
+        map={HEATH}
+        hounds={hounds}
+        route={route}
+        drawn={drawn}
+        checked={route ? drawn : undefined}
+        you={route?.[drawn]}
+        youLabel="QUARRY"
+      />
       <figcaption>
         {h && found?.previous ? (
           <>

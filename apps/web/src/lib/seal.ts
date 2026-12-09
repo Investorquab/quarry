@@ -1,4 +1,4 @@
-import { encryptPack, type DirPack } from "@quarry/client";
+import { MOVES_PER_SEAL, encryptPacks, type DirPack } from "@quarry/client";
 import { getFhe } from "./chain";
 import { NET } from "./env";
 import type { SealReply, SealRequest } from "./seal.worker";
@@ -9,9 +9,12 @@ import type { SealReply, SealRequest } from "./seal.worker";
  */
 const useWorker = NET.name !== "localhost" && typeof Worker !== "undefined";
 
+/** Moves per seal: the local mock's cost grows with every value (the real proof's doesn't), so one there. */
+export const SEAL_MOVES = NET.name === "localhost" ? 1 : MOVES_PER_SEAL;
+
 let worker: Worker | undefined;
 let nextId = 0;
-const pending = new Map<number, { resolve: (p: DirPack) => void; reject: (e: Error) => void }>();
+const pending = new Map<number, { resolve: (p: DirPack[]) => void; reject: (e: Error) => void }>();
 
 function getWorker(): Worker {
   if (worker) return worker;
@@ -22,7 +25,7 @@ function getWorker(): Worker {
     if (!p) return;
     pending.delete(r.id);
     if ("error" in r) p.reject(new Error(r.error));
-    else p.resolve({ handles: r.handles, proof: r.proof });
+    else p.resolve(r.packs);
   };
   w.onerror = (e) => {
     e.preventDefault();
@@ -45,11 +48,12 @@ export function warmSealer() {
   if (useWorker) getWorker().postMessage({ warm: NET.rpcUrl });
 }
 
-export async function seal(user: string): Promise<DirPack> {
-  if (!useWorker) return encryptPack(await getFhe(), NET.quarry, user);
+/** Seal the next few moves (MOVES_PER_SEAL of them) under one proof. */
+export async function seal(user: string): Promise<DirPack[]> {
+  if (!useWorker) return encryptPacks(await getFhe(), NET.quarry, user, SEAL_MOVES);
   const w = getWorker();
   const id = ++nextId;
-  return new Promise<DirPack>((resolve, reject) => {
+  return new Promise<DirPack[]>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     w.postMessage({ id, rpcUrl: NET.rpcUrl, contract: NET.quarry, user } satisfies SealRequest);
   });

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { CELLS, SIZE, isWall, x, y, type GameMap } from "@quarry/core";
 import { terrain, type BoardProps } from "./Board";
 
@@ -12,21 +13,25 @@ import { terrain, type BoardProps } from "./Board";
 export interface Board3DProps extends BoardProps {
   prowl?: boolean;
   sway?: boolean;
+  /** The word on the player's piece (fixed when the board is first drawn). */
+  youLabel?: string;
 }
 
+/** The heath by night: moss, deep thicket and gorse under a moon, on a walnut plinth with brass. */
 const COLORS = {
-  w: 0xfbfaf4,
-  g: 0xb9e0a5,
-  y: 0xf6d56a,
-  wall: 0x2e302c,
-  base: 0xe7e1cf,
-  course: 0xc2167f,
-  scent: 0x3aa0d8,
-  ok: 0x1b7a3a,
-  bad: 0xb3261e,
-  ink: 0x1d1f1c,
-  gold: 0xf2c94c,
-  hounds: [0x8a1c2b, 0x4e2a84, 0x1f5a40],
+  w: 0x34463a,
+  g: 0x1d4a2c,
+  y: 0x8f7a36,
+  wall: 0x474d52,
+  base: 0x15110d,
+  brass: 0xc9a15a,
+  course: 0xff4f8e,
+  scent: 0x58b8f0,
+  ok: 0x3fcf74,
+  bad: 0xff5a5f,
+  ink: 0xe9d6a8,
+  gold: 0xe6c27a,
+  hounds: [0xa3263a, 0x6b3fc0, 0x23805a],
 };
 const TILE_H = 0.22;
 /** Where the camera looks from (a high three-quarter view from the south) and at. */
@@ -44,6 +49,17 @@ function std(color: number, extra: THREE.MeshStandardMaterialParameters = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...extra });
 }
 
+function lacquer(color: number, extra: THREE.MeshPhysicalMaterialParameters = {}) {
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.32,
+    metalness: 0.05,
+    clearcoat: 1,
+    clearcoatRoughness: 0.12,
+    ...extra,
+  });
+}
+
 function shadowed<T extends THREE.Object3D>(o: T, cast = true, receive = true): T {
   o.traverse((n) => {
     if ((n as THREE.Mesh).isMesh) {
@@ -56,23 +72,30 @@ function shadowed<T extends THREE.Object3D>(o: T, cast = true, receive = true): 
 
 /** A label drawn on a canvas, as a sprite that always faces the camera. */
 function labelSprite(text: string, bg: string): THREE.Sprite {
+  const font = "700 30px Cinzel, Georgia, serif";
   const cv = document.createElement("canvas");
-  cv.width = 128;
+  const probe = cv.getContext("2d")!;
+  probe.font = font;
+  const w = Math.max(128, Math.ceil(probe.measureText(text).width) + 48);
+  cv.width = w;
   cv.height = 56;
   const g = cv.getContext("2d")!;
   g.fillStyle = bg;
   g.beginPath();
-  g.roundRect(4, 4, 120, 48, 24);
+  g.roundRect(4, 4, w - 8, 48, 24);
   g.fill();
+  g.strokeStyle = "rgba(243,217,155,0.85)";
+  g.lineWidth = 2;
+  g.stroke();
   g.fillStyle = "#fff";
-  g.font = "800 30px Archivo, sans-serif";
+  g.font = font;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(text, 64, 30);
+  g.fillText(text, w / 2, 30);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-  s.scale.set(0.62, 0.27, 1);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, toneMapped: false }));
+  s.scale.set(0.62 * (w / 128), 0.27, 1);
   s.renderOrder = 10;
   return s;
 }
@@ -102,8 +125,8 @@ function houndPiece(i: number): { root: THREE.Group; body: THREE.Group; glow?: T
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const coat = std(COLORS.hounds[i], { roughness: 0.55 });
-  const gold = std(COLORS.gold, { metalness: 0.65, roughness: 0.3 });
+  const coat = lacquer(COLORS.hounds[i]);
+  const gold = std(COLORS.gold, { metalness: 1, roughness: 0.26 });
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.1, 32), coat);
   base.position.y = 0.05;
   const trim = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.025, 8, 40), gold);
@@ -167,24 +190,50 @@ function houndPiece(i: number): { root: THREE.Group; body: THREE.Group; glow?: T
   return { root, body, glow };
 }
 
-function youPiece(): { root: THREE.Group; ring: THREE.Mesh } {
+/** The Quarry: a turned chess pawn in rose lacquer with a brass collar, a pulse ring and its tag. */
+function youPiece(label = "YOU"): { root: THREE.Group; ring: THREE.Mesh } {
   const root = new THREE.Group();
-  const mat = std(COLORS.course, { roughness: 0.4, emissive: COLORS.course, emissiveIntensity: 0.25 });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.08, 32), mat);
-  base.position.y = 0.04;
-  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 32, 20), mat);
-  orb.position.y = 0.34;
-  shadowed(base);
-  shadowed(orb);
+  const lac = lacquer(COLORS.course, { emissive: COLORS.course, emissiveIntensity: 0.12 });
+  const brass = std(COLORS.gold, { metalness: 1, roughness: 0.24 });
+  // the pawn's silhouette, from the foot up, turned on a lathe
+  const profile = [
+    [0, 0],
+    [0.3, 0],
+    [0.31, 0.03],
+    [0.29, 0.07],
+    [0.24, 0.09],
+    [0.25, 0.12],
+    [0.2, 0.15],
+    [0.15, 0.22],
+    [0.115, 0.34],
+    [0.1, 0.44],
+    [0.16, 0.47],
+    [0.165, 0.5],
+    [0.1, 0.52],
+    [0.09, 0.54],
+  ].map(([r, h]) => new THREE.Vector2(r, h));
+  const body = new THREE.Mesh(new THREE.LatheGeometry(profile, 40), lac);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 32, 20), lac);
+  head.position.y = 0.66;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.022, 10, 40), brass);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.485;
+  const foot = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.018, 8, 48), brass);
+  foot.rotation.x = Math.PI / 2;
+  foot.position.y = 0.05;
+  shadowed(body);
+  shadowed(head);
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.36, 0.42, 48),
     new THREE.MeshBasicMaterial({ color: COLORS.course, transparent: true, opacity: 0.6, side: THREE.DoubleSide }),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.02;
-  const tag = labelSprite("YOU", "#c2167f");
-  tag.position.y = 0.86;
-  root.add(base, orb, ring, tag);
+  const glow = new THREE.PointLight(COLORS.course, 0.9, 1.6, 2);
+  glow.position.y = 0.35;
+  const tag = labelSprite(label, "#d6336f");
+  tag.position.y = 1.08;
+  root.add(body, head, collar, foot, ring, glow, tag);
   return { root, ring };
 }
 
@@ -228,7 +277,7 @@ class HeathScene {
   private camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
   private hounds: ReturnType<typeof houndPiece>[] = [];
   private houndCells: (number | undefined)[] = [];
-  private you = youPiece();
+  private you: ReturnType<typeof youPiece>;
   private youCell?: number;
   private tweens = new Map<THREE.Object3D, Tween>();
   /** Layers rebuilt whenever their props change. */
@@ -237,6 +286,7 @@ class HeathScene {
   private targets: THREE.Mesh[] = [];
   private hovered?: THREE.Mesh;
   private stripeTex = stripes();
+  private envTex: THREE.Texture;
   private raf = 0;
   private lastFrame = 0;
   /** Something changed that the next frame must draw, shadows included. */
@@ -252,6 +302,7 @@ class HeathScene {
     props: Board3DProps,
   ) {
     this.props = props;
+    this.you = youPiece(props.youLabel);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     // past 1.5 the extra pixels cost far more than they show on a board this size
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -261,11 +312,23 @@ class HeathScene {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+    // a soft studio room for the brass and lacquer to reflect, baked once
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    this.scene.environment = this.envTex;
+    this.scene.environmentIntensity = 0.3;
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.className = "board3d-canvas";
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xd9cfb8, 1.9);
-    const sun = new THREE.DirectionalLight(0xfff4e0, 2.6);
+    // moonlight from above, a warm lamp from the south-west, a cool rim from behind
+    const hemi = new THREE.HemisphereLight(0xa9bde0, 0x1a140e, 1.25);
+    const sun = new THREE.DirectionalLight(0xffdcae, 2.7);
+    const rimLight = new THREE.DirectionalLight(0x86a8ff, 1.3);
+    rimLight.position.set(3, 6, -8);
+    this.scene.add(rimLight);
     sun.position.set(-4, 10, 5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -301,23 +364,34 @@ class HeathScene {
   }
 
   private buildTerrain(map: GameMap) {
-    const base = new THREE.Mesh(new THREE.BoxGeometry(SIZE + 0.5, 0.5, SIZE + 0.5), std(COLORS.base, { roughness: 1 }));
+    // a walnut plinth with a brass inlay and a brass foot
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(SIZE + 0.5, 0.5, SIZE + 0.5),
+      lacquer(COLORS.base, { roughness: 0.5, clearcoatRoughness: 0.3 }),
+    );
     base.position.y = -TILE_H - 0.25;
     base.receiveShadow = true;
-    this.scene.add(base);
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(SIZE + 0.62, 0.12, SIZE + 0.62), std(COLORS.ink));
+    const brass = std(COLORS.brass, { metalness: 1, roughness: 0.3 });
+    const inlay = new THREE.Mesh(new THREE.BoxGeometry(SIZE + 0.54, 0.04, SIZE + 0.54), brass);
+    inlay.position.y = -TILE_H - 0.06;
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(SIZE + 0.66, 0.1, SIZE + 0.66), brass);
     rim.position.y = -TILE_H - 0.5;
-    this.scene.add(rim);
+    this.scene.add(base, inlay, rim);
 
     // every fixed piece of the heath, merged below into one mesh per material
     const statics: THREE.Mesh[] = [];
     const tile = new THREE.BoxGeometry(0.96, TILE_H, 0.96);
-    const mats = { w: std(COLORS.w), g: std(COLORS.g), y: std(COLORS.y) };
-    const rock = std(COLORS.wall, { roughness: 0.95, flatShading: true });
-    const leaf = std(0x4f8a3c, { flatShading: true });
-    const leaf2 = std(0x6aa84f, { flatShading: true });
-    const bark = std(0x7a5232);
-    const flower = std(0xc98bd6);
+    const mats = {
+      w: std(COLORS.w, { roughness: 0.9 }),
+      g: std(COLORS.g, { roughness: 0.8 }),
+      y: std(COLORS.y, { roughness: 0.75 }),
+    };
+    const shades = [mats.w, std(0x2f4034, { roughness: 0.9 }), std(0x3a4d3e, { roughness: 0.9 })];
+    const rock = std(COLORS.wall, { roughness: 0.8, flatShading: true });
+    const leaf = std(0x2e5e30, { flatShading: true, roughness: 0.7 });
+    const leaf2 = std(0x3f7a3a, { flatShading: true, roughness: 0.7 });
+    const bark = std(0x4a3020);
+    const flower = std(0xffd27a, { emissive: 0xffb84a, emissiveIntensity: 0.9 });
     for (let c = 0; c < CELLS; c++) {
       const px = wx(c);
       const pz = wz(c);
@@ -341,7 +415,8 @@ class HeathScene {
         continue;
       }
       const t = terrain(c);
-      const m = new THREE.Mesh(tile, mats[t]);
+      // the open heath in three close shades, so the board reads as turf rather than a grid
+      const m = new THREE.Mesh(tile, t === "w" ? shades[Math.floor(hash(c, 7) * 3)] : mats[t]);
       m.position.set(px, -TILE_H / 2 - hash(c, 1) * 0.03, pz);
       m.receiveShadow = true;
       statics.push(m);
@@ -492,7 +567,7 @@ class HeathScene {
     const isChecked = (at: number) => (typeof p.checked === "number" ? at <= p.checked : !!p.checked);
     this.layer("route", stops.map((s) => `${s.c}${isChecked(s.at) ? "+" : ""}`).join(","), (g) => {
       if (!stops.length) return;
-      const course = std(COLORS.course, { roughness: 0.4, emissive: COLORS.course, emissiveIntensity: 0.2 });
+      const course = lacquer(COLORS.course, { emissive: COLORS.course, emissiveIntensity: 0.55 });
       if (stops.length > 1) {
         const path = new THREE.CurvePath<THREE.Vector3>();
         for (let i = 1; i < stops.length; i++)
@@ -676,6 +751,7 @@ class HeathScene {
       (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => x.dispose());
     });
     this.stripeTex.dispose();
+    this.envTex.dispose();
     this.renderer.dispose();
     el.remove();
   }

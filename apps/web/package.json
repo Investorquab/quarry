@@ -14,8 +14,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource/archivo": "^5.1.0",
-    "@fontsource/archivo-narrow": "^5.1.0",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource/cinzel": "^5.3.1",
     "@quarry/client": "workspace:*",
     "@quarry/core": "workspace:*",
     "@zama-fhe/relayer-sdk": "0.4.1",

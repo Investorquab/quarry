@@ -146,18 +146,62 @@ export async function publicDecrypt(fhe: Fhe, handles: string[]) {
 }
 
 /**
- * Every direction, encrypted twice under one proof: [N,S,W,E,HOLD, N,S,W,E,HOLD]. Made while the player
- * thinks, so a move goes out the moment they choose. Only the handles sent ever reach the chain; a pack
- * is used once and thrown away, so no two rounds share a ciphertext.
+ * Every direction, encrypted twice: [N,S,W,E,HOLD, N,S,W,E,HOLD] for one move. Made while the player
+ * thinks, so a move goes out the moment they choose. Only the handles sent ever reach the chain, and each
+ * pack is used once, so no two rounds share a ciphertext.
  */
 export interface DirPack {
   handles: string[];
   proof: string;
 }
 
+/** Moves sealed under one proof: proving costs the same for 10 values or 40, so one seal covers 4 moves. */
+export const MOVES_PER_SEAL = 4;
+
+/** A uniformly random permutation of 0..n-1 (Fisher-Yates over crypto randomness, no modulo bias). */
+export function shuffled(n: number, random = (max: number) => uniform(max)): number[] {
+  const a = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = random(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function uniform(max: number): number {
+  const limit = Math.floor(0x100000000 / max) * max;
+  const buf = new Uint32Array(1);
+  for (;;) {
+    globalThis.crypto.getRandomValues(buf);
+    if (buf[0] < limit) return buf[0] % max;
+  }
+}
+
+/**
+ * Seal `moves` packs under one proof. A handle carries its index in the proof's list (byte 21), and the
+ * proof travels with every move, so the values are encrypted in a random order known only to this
+ * browser: the index of the handle a move sends says nothing about its direction.
+ */
+export async function encryptPacks(
+  fhe: Fhe,
+  contract: string,
+  user: string,
+  moves = MOVES_PER_SEAL,
+): Promise<DirPack[]> {
+  const n = moves * 10;
+  const slot = shuffled(n); // logical item i (move i/10, direction i%5) is encrypted at position slot[i]
+  const values = new Array<number>(n);
+  for (let i = 0; i < n; i++) values[slot[i]] = i % 5;
+  const e = await encryptDirs(fhe, contract, user, values);
+  return Array.from({ length: moves }, (_, m) => ({
+    handles: Array.from({ length: 10 }, (_, k) => e.handles[slot[m * 10 + k]]),
+    proof: e.proof,
+  }));
+}
+
+/** One pack (kept for scripts and tests): a single move, still in a random order. */
 export async function encryptPack(fhe: Fhe, contract: string, user: string): Promise<DirPack> {
-  const e = await encryptDirs(fhe, contract, user, [0, 1, 2, 3, 4, 0, 1, 2, 3, 4]);
-  return { handles: e.handles, proof: e.proof };
+  return (await encryptPacks(fhe, contract, user, 1))[0];
 }
 
 /** The handles for a move ([dir]) or a dash ([first, second]) out of a pack. */

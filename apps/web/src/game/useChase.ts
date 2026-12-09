@@ -18,7 +18,7 @@ import {
 import { confirm, getFhe, provider, readOnlyQuarry, send, sendMove } from "../lib/chain";
 import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
-import { seal, stopWorker, warmSealer } from "../lib/seal";
+import { SEAL_MOVES, seal, stopWorker, warmSealer } from "../lib/seal";
 import { fetchPreview } from "../lib/api";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
@@ -31,7 +31,7 @@ import { settleOutlook } from "./ahead";
 export const matchKey = (address: string) => `quarry.match.v2.${NET.quarry.toLowerCase()}.${address.toLowerCase()}`;
 /** Reads in a row that find no chase of ours under the saved number before it is forgotten. */
 const MISSING_LIMIT = 20;
-/** Sealed moves kept ready, and the longest one sealing request may take before it is asked again. */
+/** Seal again when fewer moves than this are left ready; and the longest one seal may take. */
 const PACKS_AHEAD = 2;
 const SEAL_TIMEOUT_MS = 40_000;
 
@@ -50,7 +50,7 @@ async function withLimit<T>(p: Promise<T>, what: string): Promise<T> {
   }
 }
 
-async function sealPack(address: string): Promise<DirPack> {
+async function sealPacks(address: string): Promise<DirPack[]> {
   try {
     return await withLimit(seal(address), "seal the move");
   } catch (e) {
@@ -124,24 +124,30 @@ export function useChase(account: Account) {
   const settledRef = useRef<string>();
   /**
    * Moves sealed ahead of time (each pack holds every direction), so a move goes out as soon as the
-   * player picks it. Zama's relayer takes about 13 s per pack and answers one request at a time, so
-   * two are kept ready, sealed one after the other, and a request that stalls is dropped and retried.
+   * player picks it. A seal takes about 13 s (11 s of proving here, 2 s at Zama's relayer) whatever its
+   * size, so each seal makes several moves' packs; a seal that stalls is dropped and retried.
    */
   const packsRef = useRef<Promise<DirPack | undefined>[]>([]);
   const prefetchPack = useCallback(() => {
     const packs = packsRef.current;
-    while (packs.length < PACKS_AHEAD) {
-      const after = packs.at(-1) ?? Promise.resolve(undefined);
-      const p: Promise<DirPack | undefined> = after
-        .catch(() => undefined)
-        .then(() => sealPack(walletRef.current.address))
-        .catch(() => {
-          const i = packsRef.current.indexOf(p);
-          if (i >= 0) packsRef.current.splice(i, 1); // stalled or failed: the next prefetch asks again
+    if (packs.length >= PACKS_AHEAD) return;
+    // one seal makes several moves' packs; the next seal starts only once this one is done
+    const after = packs.at(-1) ?? Promise.resolve(undefined);
+    const batch = after.catch(() => undefined).then(() => sealPacks(walletRef.current.address));
+    const mine: Promise<DirPack | undefined>[] = Array.from({ length: SEAL_MOVES }, (_, i) =>
+      batch.then(
+        (b) => b[i],
+        () => {
+          // stalled or failed: drop the whole batch, the next prefetch asks again
+          for (const p of mine) {
+            const at = packsRef.current.indexOf(p);
+            if (at >= 0) packsRef.current.splice(at, 1);
+          }
           return undefined;
-        });
-      packs.push(p);
-    }
+        },
+      ),
+    );
+    packs.push(...mine);
   }, []);
   /** The oldest ready pack, or a freshly sealed one. */
   const takePack = useCallback(async (): Promise<DirPack> => {
@@ -152,7 +158,7 @@ export function useChase(account: Account) {
       const pack = await p;
       if (pack) return pack;
     }
-    return sealPack(walletRef.current.address);
+    return (await sealPacks(walletRef.current.address))[0];
   }, [prefetchPack]);
   const [view, setView] = useState<ChaseView>(() => {
     dropOldKeys();

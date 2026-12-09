@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { isAddress } from "ethers";
 import { HEATH } from "@quarry/core";
 import { Outcome } from "@quarry/client";
@@ -56,6 +56,32 @@ export function challengesOf(d: Data): Challenge[] {
   ];
 }
 
+/** How many challenges a player has done, for the header's badge (refreshed now and then). */
+export function useChallengeCount(address: string) {
+  const [count, setCount] = useState<{ got: number; of: number }>();
+  useEffect(() => {
+    let stop = false;
+    const load = async () => {
+      const [info, hid, hunted, house] = await Promise.all([
+        fetchPlayer(address),
+        fetchChases(address),
+        fetchChases(undefined, address),
+        houseAddress().catch(() => undefined),
+      ]);
+      if (stop) return;
+      const ch = challengesOf({ info, hid: hid ?? [], hunted: hunted ?? [], house });
+      setCount({ got: ch.filter((c) => c.have >= c.goal).length, of: ch.length });
+    };
+    void load();
+    const t = setInterval(load, 60_000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [address]);
+  return count;
+}
+
 export function Profile() {
   const { address = "" } = useParams();
   const account = useAccount();
@@ -77,6 +103,11 @@ export function Profile() {
       stop = true;
     };
   }, [address, account.address]);
+  const { hash } = useLocation();
+  // the header's Challenges button lands on that section once the page has loaded
+  useEffect(() => {
+    if (d && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [d, hash]);
 
   if (!isAddress(address))
     return (
@@ -139,7 +170,7 @@ export function Profile() {
         </div>
       </div>
 
-      <h2>
+      <h2 id="challenges">
         Challenges · {got} of {ch.length}
       </h2>
       <ul className="challenges">

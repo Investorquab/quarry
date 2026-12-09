@@ -17,9 +17,9 @@ describe("result card", () => {
     const svg = cardSvg({ ...base, escaped: false, rounds: 3 });
     expect(svg).toContain("I survived");
     expect(svg).toContain("3 of 8 rounds.");
-    expect(svg).toContain("Chase #12");
+    expect(svg).toContain("CHASE #12");
     expect(svg.match(/<polyline/g)).toHaveLength(1);
-    expect(svg.match(/fill="#1d1f1c"\/><text/g)).toHaveLength(3); // three hounds
+    expect(svg.match(/stroke-width="2.5"\/><text/g)).toHaveLength(3); // three hounds
     expect(cardSvg({ ...base, escaped: true, rounds: 8 })).toContain("the hounds.");
   });
 

@@ -109,6 +109,67 @@ describe("pickFromPack", () => {
   });
 });
 
+describe("encryptPacks", () => {
+  // a stand-in encryptor: each handle names the position it was sealed at and the value sealed there
+  const fake = () => {
+    const sealed: number[][] = [];
+    const fhe = {
+      createEncryptedInput: () => {
+        const vals: number[] = [];
+        return {
+          add8: (v: number) => vals.push(v),
+          encrypt: async () => {
+            sealed.push(vals);
+            return {
+              handles: vals.map((v, i) => Uint8Array.from([i, v])),
+              inputProof: Uint8Array.from([9]),
+            };
+          },
+        };
+      },
+    };
+    return { fhe, sealed };
+  };
+  const decode = (h: string) => ({ pos: parseInt(h.slice(2, 4), 16), value: parseInt(h.slice(4, 6), 16) });
+
+  it("seals several moves under one proof, each handle holding the direction its slot names", async () => {
+    const { encryptPacks } = await import("../src/index.js");
+    const { fhe, sealed } = fake();
+    const packs = await encryptPacks(fhe as never, "0xc", "0xu", 4);
+    expect(sealed).toHaveLength(1);
+    expect(packs).toHaveLength(4);
+    const positions = new Set<number>();
+    for (const p of packs) {
+      expect(p.proof).toBe("0x09");
+      p.handles.forEach((h, k) => {
+        const { pos, value } = decode(h);
+        expect(value).toBe(k % 5);
+        positions.add(pos);
+      });
+    }
+    expect(positions.size).toBe(40); // every handle used once
+  });
+
+  it("puts the directions in a random order, so a handle's index says nothing", async () => {
+    const { encryptPacks } = await import("../src/index.js");
+    const north = new Set<number>();
+    for (let i = 0; i < 30; i++) {
+      const { fhe } = fake();
+      const [p] = await encryptPacks(fhe as never, "0xc", "0xu", 1);
+      north.add(decode(p.handles[0]).pos);
+    }
+    expect(north.size).toBeGreaterThan(4);
+  });
+
+  it("shuffles without bias", async () => {
+    const { shuffled } = await import("../src/index.js");
+    const first = new Array(5).fill(0);
+    for (let i = 0; i < 5000; i++) first[shuffled(5)[0]]++;
+    for (const c of first) expect(c).toBeGreaterThan(850);
+    expect([...shuffled(40)].sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i));
+  });
+});
+
 describe("tryToFind", () => {
   const H = "0x" + "ab".repeat(32);
   const fake = (userDecrypt: () => Promise<never>): Fhe =>

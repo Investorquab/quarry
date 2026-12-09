@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { isAddress, ZeroAddress } from "ethers";
-import { DIRS, Dir, HEATH, HOUNDS, label, quarryStep, towards } from "@quarry/core";
+import { DIRS, Dir, HEATH, HOUNDS, isWall, label, quarryStep, towards } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory, type MatchState } from "@quarry/client";
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
@@ -17,6 +17,7 @@ import { NET } from "../lib/env";
 import { HoundBadge, houndName } from "../components/Hound";
 import { PackPanel } from "../components/PackPanel";
 import { usePackOfMatch } from "../lib/pack";
+import { useChallengeCount } from "./Profile";
 
 const KEYS: Record<string, Dir> = {
   ArrowUp: Dir.N,
@@ -44,54 +45,94 @@ function Rules({
   ownLink?: boolean;
 }) {
   return (
-    <section className="intro">
-      {hunter && (
-        <p className="challenge">
-          <strong>You&apos;ve been challenged.</strong> Your friend{" "}
-          <code>
-            {hunter.slice(0, 6)}…{hunter.slice(-4)}
-          </code>{" "}
-          plays the hounds this time. They&apos;ll never see where you are either.
-        </p>
-      )}
-      {ownLink && (
-        <p className="challenge">
-          This is your own challenge link: send it to a friend. <Link to="/hunt">Back to your hunts</Link>
-        </p>
-      )}
-      <h1>Hide from the hounds.</h1>
-      <MyRecord address={account.address} />
-      <ol className="rules big">
-        <li>You hide somewhere on the map. Three hounds hunt you.</li>
-        <li>Each round you move one square in secret, then the hounds move.</li>
-        <li>If a hound lands on your square, you&apos;re caught. Survive {HEATH.rounds} rounds and you escape.</li>
-      </ol>
-      <p className="lede">
-        <strong>The twist:</strong> your position is encrypted on chain. The hounds, our server and everyone else
-        can&apos;t see you. When the chase ends, the contract proves you never cheated.
-      </p>
-      <div className="start-row">
-        <button className="primary" onClick={onStart} disabled={busy}>
-          {hunter ? (account.kind === "guest" ? "Accept as a guest" : "Accept and start hiding") : "Start a chase"}
-        </button>
-        {hunter && account.kind === "guest" && hasWallet() && (
-          <button className="secondary" onClick={() => void connectWallet().catch(() => undefined)} disabled={busy}>
-            Use my wallet instead
-          </button>
+    <section className="intro intro-split">
+      <div className="intro-text">
+        {hunter && (
+          <p className="challenge">
+            <strong>You&apos;ve been challenged.</strong> Your friend{" "}
+            <code>
+              {hunter.slice(0, 6)}…{hunter.slice(-4)}
+            </code>{" "}
+            plays the hounds this time. They&apos;ll never see where you are either.
+          </p>
         )}
-      </div>
-      {!hunter && (
-        <p>
-          Or <Link to="/hunt">challenge a friend</Link>: you play the hounds, they hide.
+        {ownLink && (
+          <p className="challenge">
+            This is your own challenge link: send it to a friend. <Link to="/hunt">Back to your hunts</Link>
+          </p>
+        )}
+        <h1>Hide from the hounds.</h1>
+        <MyRecord address={account.address} />
+        <ol className="rules big">
+          <li>You hide somewhere on the map. Three hounds hunt you.</li>
+          <li>Each round you move one square in secret, then the hounds move.</li>
+          <li>If a hound lands on your square, you&apos;re caught. Survive {HEATH.rounds} rounds and you escape.</li>
+        </ol>
+        <p className="lede">
+          <strong>The twist:</strong> your position is encrypted on chain. The hounds, our server and everyone else
+          can&apos;t see you. When the chase ends, the contract proves you never cheated.
         </p>
-      )}
-      <p className="fine">
-        {account.kind === "guest"
-          ? `No wallet needed: a guest key is made in this browser and topped up with free test gas on ${NET.name}. You can use your own wallet from the top right instead.`
-          : `Playing with your wallet ${account.address.slice(0, 6)}…. If it is low on ${NET.name} gas, the faucet tops it up.`}
-      </p>
-      <p className="fine">The game explains each new thing as it happens.</p>
+        <div className="start-row">
+          <button className="primary" onClick={onStart} disabled={busy}>
+            {hunter ? (account.kind === "guest" ? "Accept as a guest" : "Accept and start hiding") : "Start a chase"}
+          </button>
+          {hunter && account.kind === "guest" && hasWallet() && (
+            <button className="secondary" onClick={() => void connectWallet().catch(() => undefined)} disabled={busy}>
+              Use my wallet instead
+            </button>
+          )}
+        </div>
+        {!hunter && (
+          <p>
+            Or <Link to="/hunt">challenge a friend</Link>: you play the hounds, they hide.
+          </p>
+        )}
+        <p className="fine">
+          {account.kind === "guest"
+            ? `No wallet needed: a guest key is made in this browser and topped up with free test gas on ${NET.name}. You can use your own wallet from the top right instead.`
+            : `Playing with your wallet ${account.address.slice(0, 6)}…. If it is low on ${NET.name} gas, the faucet tops it up.`}
+        </p>
+        <p className="fine">The game explains each new thing as it happens.</p>
+      </div>
+      <aside className="intro-side">
+        <div className="intro-board">
+          <BoardView sway map={HEATH} hounds={[...HEATH.houndStarts]} you={INTRO_DEN} />
+        </div>
+        <QuickLinks address={account.address} />
+      </aside>
     </section>
+  );
+}
+
+/** A free square a few steps from the hounds, to show the player's piece on the start screen. */
+const INTRO_DEN = [42, 49, 41, 18, 13].find((c) => !isWall(HEATH, c) && !HEATH.houndStarts.includes(c)) ?? 0;
+
+/** Big tiles for the places a returning player goes: their profile, challenges, packs, the board. */
+function QuickLinks({ address }: { address: string }) {
+  const count = useChallengeCount(address);
+  return (
+    <nav className="quick" aria-label="More to do">
+      <Link to={`/player/${address}`} className="quick-tile">
+        <span className="qt-kicker">You</span>
+        <strong>My profile</strong>
+        <span>Name, record and every chase you ran</span>
+      </Link>
+      <Link to={`/player/${address}#challenges`} className="quick-tile qt-gold">
+        <span className="qt-kicker">Challenges</span>
+        <strong>{count ? `${count.got} of ${count.of} done` : "Challenges"}</strong>
+        <span>Goals to chase, from first escape to pack wins</span>
+      </Link>
+      <Link to="/pack" className="quick-tile">
+        <span className="qt-kicker">Together</span>
+        <strong>Hunt as a pack</strong>
+        <span>Up to four players, one set of hounds</span>
+      </Link>
+      <Link to="/leaders" className="quick-tile">
+        <span className="qt-kicker">Board</span>
+        <strong>Leaderboard</strong>
+        <span>Who escapes the most</span>
+      </Link>
+    </nav>
   );
 }
 
@@ -287,55 +328,115 @@ function Game({ account }: { account: Account }) {
   const [dashing, setDashing] = useState(false);
   const [planned, setPlanned] = useState<number>();
   /** Where the player just moved to, shown at once while the move goes out (they know it; nobody else does). */
-  const [sent, setSent] = useState<{ round: number; to: number; from?: number }>();
+  const [sent, setSent] = useState<{ round: number; to: number; from?: number; dashed?: boolean }>();
+  /** A move chosen before the chain caught up with the last one: it goes out as soon as it can. */
+  const [queued, setQueued] = useState<{ round: number; dirs: Dir[]; from: number; to: number }>();
   const { at, history, trail } = view;
+  // the last move is out but not yet read back: the player knows where they went, so show that
+  const unread = !!sent && at !== undefined && at === sent.from && sent.to !== sent.from;
+  const here = unread ? sent!.to : at;
   // a round the player survived is still settling: let them move on (their move settles it)
-  const m = useMemo(() => view.m && aheadOf(view.m, at), [view.m, at]);
+  const m = useMemo(() => view.m && aheadOf(view.m, here), [view.m, here]);
   const busy = view.status.kind === "busy";
   // a pack chase: the hounds wait for the host to start, then for everyone to move each round
   const { pack, rows: packRows } = usePackOfMatch(view.matchId);
   const packMe = pack?.players.find((p) => p.matchId === view.matchId?.toString());
   const inPack = !!pack && !!packMe && !packMe.droppedAt;
   const packWaiting = inPack && !pack.startedAt;
+  // a move for this round has gone out (its "sending" status may not show yet): one move per round
+  const sentThisRound = !!sent && !!m && sent.round === m.round;
   const myTurn =
-    m?.phase === Phase.QuarryTurn && at !== undefined && !busy && view.movedRound !== m.round && !packWaiting;
+    m?.phase === Phase.QuarryTurn &&
+    at !== undefined &&
+    !busy &&
+    view.movedRound !== m.round &&
+    !packWaiting &&
+    !sentThisRound;
+
+  /**
+   * The hounds' reply to the move just sent, before the chain has it: if it misses the player (they know
+   * their own square), the next round is theirs already. Their next move waits in the browser until the
+   * chain is ready for it, so the chain's catching up overlaps with the player's thinking.
+   */
+  const early = useMemo(() => {
+    const pv = view.preview;
+    if (!m || !sent || !pv || queued || m.phase === Phase.Ended || packWaiting) return undefined;
+    if (pv.id !== m.id || pv.round !== sent.round || m.round > sent.round) return undefined;
+    if (pv.cells.includes(sent.to) || sent.round >= HEATH.rounds) return undefined;
+    const dashesLeft = view.m!.dashesLeft - (sent.dashed && at === sent.from ? 1 : 0);
+    return { round: sent.round + 1, at: sent.to, cells: pv.cells, dashesLeft };
+  }, [m, sent, view.preview, view.m, queued, packWaiting, at]);
+  const canMove = myTurn || !!early;
+  const turnFrom = early ? early.at : at;
+  const turnCells = early ? early.cells : m?.houndCells;
+  const dashesLeft = early ? early.dashesLeft : (m?.dashesLeft ?? 0);
 
   const targets = useMemo(() => {
-    if (!myTurn || !m) return [];
-    const from = planned ?? at!;
+    if (!canMove || !turnCells || turnFrom === undefined) return [];
+    const from = planned ?? turnFrom;
     return DIRS.filter((d) => d !== Dir.HOLD)
-      .map((d) => quarryStep(HEATH, from, d, m.houndCells))
+      .map((d) => quarryStep(HEATH, from, d, turnCells))
       .filter((c, i, all) => c !== from && all.indexOf(c) === i);
-  }, [myTurn, m, at, planned]);
+  }, [canMove, turnCells, turnFrom, planned]);
 
   const dirTo = (from: number, to: number) => DIRS.find((d) => towards(from, d) === to) ?? Dir.HOLD;
 
   const go = (dir: Dir) => {
-    if (!myTurn || !m) return;
+    if (!canMove || !m || !turnCells || turnFrom === undefined) return;
     sfx("step");
+    let dirs: Dir[] = [dir];
+    let to: number;
     if (dashing) {
       if (planned === undefined) {
-        setPlanned(quarryStep(HEATH, at!, dir, m.houndCells));
+        setPlanned(quarryStep(HEATH, turnFrom, dir, turnCells));
         return;
       }
-      const first = dirTo(at!, planned);
-      setSent({ round: m.round, from: at, to: quarryStep(HEATH, planned, dir, m.houndCells) });
+      dirs = [dirTo(turnFrom, planned), dir];
+      to = quarryStep(HEATH, planned, dir, turnCells);
       setPlanned(undefined);
       setDashing(false);
-      void play([first, dir]);
+    } else to = quarryStep(HEATH, turnFrom, dir, turnCells);
+    if (early) {
+      setQueued({ round: early.round, dirs, from: turnFrom, to });
       return;
     }
-    setSent({ round: m.round, from: at, to: quarryStep(HEATH, at!, dir, m.houndCells) });
-    void play([dir]);
+    setSent({ round: m.round, from: turnFrom, to, dashed: dirs.length > 1 });
+    void play(dirs);
   };
+  // the queued move goes out the moment the chain shows the round it is for
+  useEffect(() => {
+    if (!queued || !m) return;
+    if (m.phase === Phase.Ended || m.round > queued.round) return setQueued(undefined);
+    if (myTurn && m.round === queued.round) {
+      setSent({ round: queued.round, from: queued.from, to: queued.to, dashed: queued.dirs.length > 1 });
+      setQueued(undefined);
+      void play(queued.dirs);
+    }
+  }, [queued, m, myTurn, play]);
+  useEffect(() => {
+    if (view.status.kind === "error") {
+      setSent(undefined);
+      setQueued(undefined);
+    }
+  }, [view.status.kind]);
   // the sent move shows until the board catches up with it, or the move fails
   const moving = !!sent && !!m && sent.round === m.round && m.phase === Phase.QuarryTurn && at === sent.from;
-  useEffect(() => {
-    if (view.status.kind === "error") setSent(undefined);
-  }, [view.status.kind]);
-  const shownAt = moving ? sent!.to : at;
+  const shownAt = queued ? queued.to : early ? early.at : moving ? sent!.to : here;
   // from the click on, the hounds' turn has started as far as the player is concerned
-  const shown = m && moving ? { ...m, phase: Phase.HoundTurn } : m;
+  const shown =
+    m && queued
+      ? { ...m, round: queued.round, phase: Phase.HoundTurn }
+      : m && early
+        ? {
+            ...m,
+            round: early.round,
+            phase: Phase.QuarryTurn,
+            houndCells: early.cells as MatchState["houndCells"],
+            dashesLeft: early.dashesLeft,
+          }
+        : m && moving
+          ? { ...m, phase: Phase.HoundTurn }
+          : m;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -380,7 +481,21 @@ function Game({ account }: { account: Account }) {
                 body: `The hounds move once everyone has, or after ${pack.moveSeconds} seconds; whoever is too slow goes on alone.`,
               }
             : undefined;
+  const aheadLine: CoachLine | undefined = queued
+    ? {
+        tone: "wait",
+        title: `Round ${queued.round}: move locked in.`,
+        body: "It goes out the moment the chain has recorded your last round. Nobody else can see it.",
+      }
+    : early
+      ? {
+          tone: "act",
+          title: `Missed you! Round ${early.round}: your move.`,
+          body: "The hounds' move just missed your square. Choose now; the chain catches up behind you.",
+        }
+      : undefined;
   const line =
+    aheadLine ??
     packLine ??
     (shown
       ? coach({
@@ -412,34 +527,34 @@ function Game({ account }: { account: Account }) {
       <div className={`controls ${where}`}>
         <div className="pad">
           <span />
-          <button onClick={() => go(Dir.N)} disabled={!myTurn} aria-label="North">
+          <button onClick={() => go(Dir.N)} disabled={!canMove} aria-label="North">
             N
           </button>
           <span />
-          <button onClick={() => go(Dir.W)} disabled={!myTurn} aria-label="West">
+          <button onClick={() => go(Dir.W)} disabled={!canMove} aria-label="West">
             W
           </button>
-          <button onClick={() => go(Dir.HOLD)} disabled={!myTurn || dashing} className="hold">
+          <button onClick={() => go(Dir.HOLD)} disabled={!canMove || dashing} className="hold">
             Hold
           </button>
-          <button onClick={() => go(Dir.E)} disabled={!myTurn} aria-label="East">
+          <button onClick={() => go(Dir.E)} disabled={!canMove} aria-label="East">
             E
           </button>
           <span />
-          <button onClick={() => go(Dir.S)} disabled={!myTurn} aria-label="South">
+          <button onClick={() => go(Dir.S)} disabled={!canMove} aria-label="South">
             S
           </button>
           <span />
         </div>
         <button
           className={`dash ${dashing ? "on" : ""}`}
-          disabled={!myTurn || m.dashesLeft === 0}
+          disabled={!canMove || dashesLeft === 0}
           onClick={() => {
             setDashing(!dashing);
             setPlanned(undefined);
           }}
         >
-          {dashing ? "Cancel dash" : `Dash · ${m.dashesLeft} left`}
+          {dashing ? "Cancel dash" : `Dash · ${dashesLeft} left`}
         </button>
       </div>
     );
@@ -470,7 +585,7 @@ function Game({ account }: { account: Account }) {
         <>
           <section className="board-col">
             <div className="board-head">
-              <h1>{ended ? "Chase over" : `Round ${m.round} of ${HEATH.rounds}`}</h1>
+              <h1>{ended ? "Chase over" : `Round ${shown!.round} of ${HEATH.rounds}`}</h1>
               <span className="head-tools">
                 <SoundToggle />
                 <ViewToggle />
@@ -501,7 +616,7 @@ function Game({ account }: { account: Account }) {
                 planned={planned}
                 you={ended ? undefined : shownAt}
                 checked={history?.route?.legal}
-                onCell={(c) => go(dirTo(planned ?? at!, c))}
+                onCell={(c) => turnFrom !== undefined && go(dirTo(planned ?? turnFrom, c))}
               />
               <div className="legend">
                 <span>
@@ -524,8 +639,8 @@ function Game({ account }: { account: Account }) {
                 <div
                   key={r}
                   className={[
-                    r < m.round || (ended && r <= m.round) ? "done" : "",
-                    r === m.round && !ended ? "now" : "",
+                    r < shown!.round || (ended && r <= m.round) ? "done" : "",
+                    r === shown!.round && !ended ? "now" : "",
                     HEATH.coverRounds.includes(r) ? "cv" : "",
                   ].join(" ")}
                 >

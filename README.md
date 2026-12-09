@@ -16,7 +16,7 @@ chase ends, your whole route is published with a decryption proof and re-checked
 | **Play**               | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet |
 | **Contract (Sepolia)** | [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)                  |
 | **Source**             | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol)                                                                               |
-| **Tests**              | 71 contract tests on the FHEVM mock, 73 unit tests, run on every push                                                                            |
+| **Tests**              | 71 contract tests on the FHEVM mock, 76 unit tests, run on every push                                                                            |
 
 ![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
 
@@ -154,6 +154,26 @@ hounds land it lets them move. `settleAndMove` / `settleAndDash` then settle the
 the next secret move in one transaction. That saves a block per round, and it handles the race with
 the house: if the round was already settled, it only moves.
 
+**Moving ahead of the chain.** A round can't be faster than one block plus the KMS decryption, but
+the player doesn't have to wait for it:
+
+- The browser sends its signed move to the house as it broadcasts it. The house plans the hounds'
+  reply at once from the public history (it never needs the move itself), publishes the squares it
+  chose (0.2 to 0.3 s after the move in our local tests), and sends its turn with a lower tip so it
+  lands in the same block, just after the move.
+- The player's browser knows their own square, so it knows right away whether that reply misses
+  them. If it does, the next round opens on screen at once: the player chooses while the chain
+  catches up, and their move goes out the moment the contract is ready for it.
+- In a pack, the house plans the shared hounds as soon as every player still in has announced their
+  move, without waiting for any of them to be mined.
+
+**Sealing moves in advance, without leaking them.** Encrypting a move takes a zero-knowledge proof,
+and its cost barely depends on how many values it covers. So the browser seals four moves in one
+proof (40 values, every direction for each move), in a Web Worker while the player thinks. A handle
+records its position in the proof's list, so a fixed order would tell anyone reading the transaction
+which direction was played. The values are placed in a random order that only the browser knows (a
+Fisher–Yates shuffle over `crypto.getRandomValues`), so the handle a move uses says nothing about it.
+
 **A provable ending.** `publishRoute` checks one KMS proof over the den and every step, then re-checks
 each step in the clear against the hounds' squares of that round. A finished chase can be replayed and
 trusted, though nobody saw it live.
@@ -246,9 +266,9 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
   - timeouts;
   - route publishing: forged, twice, after a timeout;
   - a whole chase agrees with `@quarry/core`.
-- **73 unit tests** (Vitest):
+- **76 unit tests** (Vitest):
   - the rules and the hounds' AI;
-  - client helpers;
+  - client helpers, including the shuffled multi-move seal;
   - the service: drip limits and reserve, leaderboard, settle grace, the house's moves, packs and names;
   - the web app: the coach, error messages, the result card, pack rankings.
 

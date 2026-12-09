@@ -8,7 +8,7 @@ import { Landing } from "./pages/Landing";
 import { Hunt } from "./pages/Hunt";
 import { Leaders } from "./pages/Leaders";
 import { PackPage } from "./pages/Pack";
-import { Profile } from "./pages/Profile";
+import { Profile, useChallengeCount } from "./pages/Profile";
 import { exportGuestKey, getFhe, provider } from "./lib/chain";
 import { applyProfileCode, connectWallet, hasWallet, switchToGuest, useAccount } from "./lib/account";
 import { friendly } from "./lib/errors";
@@ -178,8 +178,61 @@ function GameHeader() {
         <NavLink to="/chases">Chases</NavLink>
         <NavLink to="/leaders">Leaderboard</NavLink>
       </nav>
+      <ProfileButton />
       <AccountChip />
     </header>
+  );
+}
+
+/** The player's profile and challenges, each one tap from anywhere in the game. */
+function ProfileButton() {
+  const { address } = useAccount();
+  const count = useChallengeCount(address);
+  return (
+    <>
+      <NavLink to={`/player/${address}`} end className="profile-btn" aria-label="My profile">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <path
+            d="M4 21c1.2-4.2 4.3-6.5 8-6.5s6.8 2.3 8 6.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+        <span className="pb-label">Profile</span>
+      </NavLink>
+      <Link
+        to={`/player/${address}#challenges`}
+        className="profile-btn challenges-btn"
+        aria-label={count ? `Challenges: ${count.got} of ${count.of} done` : "Challenges"}
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path
+            d="M7 4h10v5a5 5 0 0 1-10 0V4Z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5M12 14v3m-4 4h8m-6.5 0 .5-4h4l.5 4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <span className="pb-label">Challenges</span>
+        {count && (
+          <span className="pb-count">
+            {count.got}/{count.of}
+          </span>
+        )}
+      </Link>
+    </>
   );
 }
 
@@ -205,10 +258,14 @@ function LandingHeader() {
 }
 
 function GamePage({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
   return (
     <>
       <GameHeader />
-      {children}
+      {/* each page eases in as it opens */}
+      <div className="route" key={pathname.split("/")[1]}>
+        {children}
+      </div>
     </>
   );
 }
