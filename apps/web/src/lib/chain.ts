@@ -1,5 +1,6 @@
-import { JsonRpcProvider, Wallet, type Contract, type HDNodeWallet, type Signer } from "ethers";
+import { JsonRpcProvider, Transaction, Wallet, type Contract, type HDNodeWallet, type Signer } from "ethers";
 import { lowFees, quarryContract, type Fhe } from "@quarry/client";
+import { announceMove } from "./api";
 import { NET } from "./env";
 
 const KEY = "quarry.guest.v1";
@@ -36,6 +37,46 @@ export async function send(c: Contract, fn: string, ...args: unknown[]) {
   // FHE calls use more than the estimate: on Sepolia a third of the house's transactions ran out of
   // gas at exactly the estimate. Unused gas is not charged.
   return c.getFunction(fn)(...args, { ...fees, gasLimit: (gas * 3n) / 2n });
+}
+
+/**
+ * Send a move and tell the house straight away, so the hounds' turn can land in the same block.
+ * The guest key signs here and hands the house the signed transaction itself: the house can read
+ * it at once instead of waiting for its own node to hear of it, which took 6 to 18 s on Sepolia.
+ * A browser wallet signs and sends in one step, so the house gets only the hash.
+ */
+export async function sendMove(c: Contract, fn: string, id: bigint, ...args: unknown[]) {
+  const signer = c.runner;
+  if (!(signer instanceof Wallet)) {
+    const tx = await send(c, fn, id, ...args);
+    announceMove(id, tx.hash);
+    return tx;
+  }
+  const to = await c.getAddress();
+  const data = c.interface.encodeFunctionData(fn, [id, ...args]);
+  const [fees, gas, nonce] = await Promise.all([
+    lowFees(provider),
+    provider.estimateGas({ from: signer.address, to, data }),
+    provider.getTransactionCount(signer.address, "pending"),
+  ]);
+  const raw = await signer.signTransaction({
+    type: 2,
+    chainId: NET.chainId,
+    to,
+    data,
+    nonce,
+    gasLimit: (gas * 3n) / 2n,
+    ...fees,
+  });
+  const hash = Transaction.from(raw).hash!;
+  announceMove(id, hash, raw);
+  try {
+    await provider.broadcastTransaction(raw);
+  } catch (e) {
+    // the house passes the move on through its own node too, and may get there first
+    if (!/already known|known transaction|already imported|already exists/i.test((e as Error).message ?? "")) throw e;
+  }
+  return { hash };
 }
 
 /**

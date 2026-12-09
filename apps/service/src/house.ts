@@ -1,4 +1,4 @@
-import { dataSlice, type Contract, type Provider } from "ethers";
+import { Transaction, dataSlice, type Contract, type Provider } from "ethers";
 import { distances, planHoundTurn, type GameMap } from "@quarry/core";
 import {
   DEFAULT_TIP,
@@ -275,11 +275,30 @@ export class House {
    * same block it is ordered after the move; if it lands first it reverts cheaply and the normal
    * loop sends the turn once the move lands, as before.
    */
-  async early(id: bigint, hash: string): Promise<string> {
+  async early(id: bigint, hash: string, raw?: string): Promise<string> {
     if (this.earlyDone.has(`${id}:${hash}`)) return "seen";
     this.earlyDone.add(`${id}:${hash}`);
     const p = this.o.provider;
-    let tx = null;
+    let tx: { from: string; to: string | null; data: string; blockNumber: number | null } | null = null;
+    if (raw) {
+      // the signed move itself: its sender comes from the signature, and sending it on through our
+      // own node proves it is valid and pending (a stale or made-up one is refused there)
+      let t: Transaction;
+      try {
+        t = Transaction.from(raw);
+      } catch {
+        return "unreadable transaction";
+      }
+      if (t.hash !== hash || !t.from) return "hash does not match";
+      try {
+        await p.broadcastTransaction(raw);
+      } catch (e) {
+        const msg = (e as Error).message ?? "";
+        if (!/already known|known transaction|already imported|already exists/i.test(msg))
+          return `node refused it: ${msg.slice(0, 120)}`;
+      }
+      tx = { from: t.from, to: t.to, data: t.data, blockNumber: null };
+    }
     for (let i = 0; i < 8 && !tx; i++) {
       tx = await p.getTransaction(hash);
       if (!tx) await new Promise((r) => setTimeout(r, 1000));

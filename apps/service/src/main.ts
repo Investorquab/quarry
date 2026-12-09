@@ -62,10 +62,10 @@ async function main() {
     corsOrigin: cfg.corsOrigin,
     trustProxy: cfg.trustProxy,
     house: house.address,
-    onTurn: (id, hash) => {
+    onTurn: (id, hash, raw) => {
       const at = Date.now();
-      console.log(`[house] match ${id}: move announced ${hash.slice(0, 10)}…`);
-      void houseBot.early(id, hash).then(
+      console.log(`[house] match ${id}: move announced ${hash.slice(0, 10)}…${raw ? " (signed)" : ""}`);
+      void houseBot.early(id, hash, raw).then(
         (why) => console.log(`[house] match ${id}: early turn ${why} after ${Date.now() - at} ms`),
         (e) => console.log(`[house] match ${id}: early turn failed: ${(e as Error).message?.slice(0, 200)}`),
       );

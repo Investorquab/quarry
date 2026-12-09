@@ -7,14 +7,15 @@ export interface ServerDeps {
   stats: StatsIndexer;
   health: () => Promise<Record<string, unknown>>;
   /** A player's move was broadcast (chase id, transaction hash); handled in the background. */
-  onTurn?: (id: bigint, hash: string) => void;
+  onTurn?: (id: bigint, hash: string, raw?: string) => void;
   corsOrigin: string;
   /** The house's address: its hound play doesn't count on the hunters' board. */
   house: string;
   trustProxy: boolean;
 }
 
-const MAX_BODY = 1024;
+// a signed move carries its encrypted inputs and proofs: a few kilobytes
+const MAX_BODY = 32 * 1024;
 
 function clientIp(req: IncomingMessage, trustProxy: boolean): string {
   const fwd = req.headers["x-forwarded-for"];
@@ -62,16 +63,17 @@ export function makeServer(d: ServerDeps): Server {
       if (req.method === "GET" && path === "/api/leaders") return send(res, 200, leaders(d.stats.all(), d.house));
       if (req.method === "POST" && path === "/api/turn") {
         // the player's browser just broadcast a move: the house can send its hounds without waiting for it to land
-        const { id, hash } = await readJson(req);
+        const { id, hash, raw } = await readJson(req);
         if (
           typeof id !== "string" ||
           !/^\d{1,12}$/.test(id) ||
           typeof hash !== "string" ||
-          !/^0x[0-9a-fA-F]{64}$/.test(hash)
+          !/^0x[0-9a-fA-F]{64}$/.test(hash) ||
+          (raw !== undefined && (typeof raw !== "string" || !/^0x[0-9a-fA-F]{2,30000}$/.test(raw)))
         )
           return send(res, 400, { ok: false });
         if (!d.onTurn) return send(res, 404, { ok: false });
-        d.onTurn(BigInt(id), hash);
+        d.onTurn(BigInt(id), hash, raw);
         return send(res, 202, { ok: true });
       }
       if (req.method === "POST" && path === "/api/drip") {

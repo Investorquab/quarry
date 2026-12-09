@@ -27,11 +27,11 @@ export async function requestGas(address: string): Promise<{ ok: boolean; hash?:
  * Tell the house a move was just broadcast, so its hounds go out in the same block instead of the
  * next one. Best effort: if this fails the house still moves once the move lands.
  */
-export function announceMove(id: bigint, hash: string): void {
+export function announceMove(id: bigint, hash: string, raw?: string): void {
   fetch(`${API}/api/turn`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ id: id.toString(), hash }),
+    body: JSON.stringify({ id: id.toString(), hash, raw }),
   }).catch(() => undefined);
 }
 

@@ -5,7 +5,6 @@ import {
   Decryptor,
   NO_SNIFF,
   Phase,
-  encryptPack,
   pickFromPack,
   publicDecrypt,
   quarryContract,
@@ -16,10 +15,10 @@ import {
   type MatchHistory,
   type MatchState,
 } from "@quarry/client";
-import { confirm, getFhe, provider, readOnlyQuarry, send } from "../lib/chain";
+import { confirm, getFhe, provider, readOnlyQuarry, send, sendMove } from "../lib/chain";
 import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
-import { announceMove } from "../lib/api";
+import { seal, stopWorker, warmSealer } from "../lib/seal";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
 import { settleOutlook } from "./ahead";
@@ -51,10 +50,13 @@ async function withLimit<T>(p: Promise<T>, what: string): Promise<T> {
 }
 
 async function sealPack(address: string): Promise<DirPack> {
-  return withLimit(
-    getFhe().then((fhe) => encryptPack(fhe, NET.quarry, address)),
-    "seal the move",
-  );
+  try {
+    return await withLimit(seal(address), "seal the move");
+  } catch (e) {
+    // a stalled request would hold up every seal queued behind it in the worker
+    if (e instanceof Error && e.message.includes("took too long")) stopWorker(e);
+    throw e;
+  }
 }
 /** Each poll is one cheap read unless the chase changed, so it can run often. */
 const POLL_MS = NET.name === "localhost" ? 500 : 1000;
@@ -189,7 +191,8 @@ export function useChase(account: Account) {
   useEffect(() => {
     if (view.matchId !== undefined) return;
     void ensureGasFor(walletRef.current.address).catch(() => undefined);
-    void getFhe().then(prefetchPack, () => undefined);
+    warmSealer();
+    prefetchPack();
   }, [view.matchId, prefetchPack]);
   const atRef = useRef<number>();
   const currentAt = useCallback(() => atRef.current, []);
@@ -398,7 +401,7 @@ export function useChase(account: Account) {
         const pending = m?.phase === Phase.Settling ? await roundResult(m) : undefined;
         const tx = pending
           ? dirs.length > 1
-            ? await send(
+            ? await sendMove(
                 c,
                 "settleAndDash",
                 id,
@@ -408,7 +411,7 @@ export function useChase(account: Account) {
                 enc.handles[1],
                 enc.proof,
               )
-            : await send(
+            : await sendMove(
                 c,
                 "settleAndMove",
                 id,
@@ -418,9 +421,8 @@ export function useChase(account: Account) {
                 enc.proof,
               )
           : dirs.length > 1
-            ? await send(c, "dash", id, enc.handles[0], enc.handles[1], enc.proof)
-            : await send(c, "move", id, enc.handles[0], enc.proof);
-        announceMove(id, tx.hash);
+            ? await sendMove(c, "dash", id, enc.handles[0], enc.handles[1], enc.proof)
+            : await sendMove(c, "move", id, enc.handles[0], enc.proof);
         await confirm(tx);
         // show the new turn before unlocking the controls, so a second click can't land in a finished turn
         patch({ movedRound: m && (pending ? m.round + 1 : m.round) });

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseEther } from "ethers";
+import { Transaction, Wallet, parseEther } from "ethers";
 import { HEATH, distances, manhattan } from "@quarry/core";
 import { Outcome, Phase, linkHounds, type MatchHistory, type MatchState } from "@quarry/client";
 import { Drip, DripLimiter } from "../src/drip.js";
 import { House, decideTurn, type HouseOptions } from "../src/house.js";
 import { StatsIndexer, leaders, median, type ChaseSummary } from "../src/stats.js";
-import type { Contract, Provider, Wallet } from "ethers";
+import type { Contract, Provider } from "ethers";
 
 const A = "0x1111111111111111111111111111111111111111";
 const B = "0x2222222222222222222222222222222222222222";
@@ -245,5 +245,41 @@ describe("House.graceOver", () => {
   it("settles at once with no grace", () => {
     const eager = new House({ map: HEATH, settleGraceS: 0 } as unknown as HouseOptions);
     expect(eager.graceOver(m)).toBe(true);
+  });
+});
+
+describe("House.early with a signed move", () => {
+  const player = Wallet.createRandom();
+  const signed = () =>
+    player.signTransaction({
+      type: 2,
+      chainId: 11155111,
+      to: A,
+      data: "0x",
+      nonce: 0,
+      gasLimit: 21000n,
+      maxFeePerGas: 2n,
+      maxPriorityFeePerGas: 1n,
+    });
+  const houseWith = (broadcast: () => Promise<unknown>) =>
+    new House({ map: HEATH, provider: { broadcastTransaction: broadcast } } as unknown as HouseOptions);
+
+  it("refuses a signed move whose hash is not the one announced", async () => {
+    const raw = await signed();
+    expect(await houseWith(async () => ({})).early(1n, "0x" + "ab".repeat(32), raw)).toBe("hash does not match");
+  });
+
+  it("refuses a signed move our node will not accept, without looking it up", async () => {
+    const raw = await signed();
+    const out = await houseWith(async () => {
+      throw new Error("nonce too low");
+    }).early(1n, Transaction.from(raw).hash!, raw);
+    expect(out).toMatch(/^node refused it: nonce too low/);
+  });
+
+  it("refuses something that is not a transaction", async () => {
+    expect(await houseWith(async () => ({})).early(2n, "0x" + "cd".repeat(32), "0x1234")).toBe(
+      "unreadable transaction",
+    );
   });
 });

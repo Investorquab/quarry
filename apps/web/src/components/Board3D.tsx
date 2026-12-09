@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CELLS, SIZE, isWall, x, y, type GameMap } from "@quarry/core";
 import { terrain, type BoardProps } from "./Board";
 
@@ -31,6 +32,9 @@ const TILE_H = 0.22;
 /** Where the camera looks from (a high three-quarter view from the south) and at. */
 const VIEW_DIR = new THREE.Vector3(0, 10.6, 7.6).normalize();
 const LOOK_AT = new THREE.Vector3(0, 0, 0.15);
+
+const REDUCED_MOTION =
+  typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : undefined;
 
 const wx = (c: number) => x(c) - (SIZE - 1) / 2;
 const wz = (c: number) => y(c) - (SIZE - 1) / 2;
@@ -184,6 +188,32 @@ function youPiece(): { root: THREE.Group; ring: THREE.Mesh } {
   return { root, ring };
 }
 
+/**
+ * Fixed scenery as one mesh per material and shadow setting: a few draw calls instead of hundreds,
+ * drawn twice a frame when shadows are on.
+ */
+function mergeStatics(meshes: THREE.Mesh[]): THREE.Mesh[] {
+  const groups = new Map<string, THREE.Mesh[]>();
+  for (const m of meshes) {
+    const key = `${(m.material as THREE.Material).uuid}:${m.castShadow}:${m.receiveShadow}`;
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+  return [...groups.values()].map((list) => {
+    const geos = list.map((m) => {
+      m.updateMatrix();
+      const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+      g.deleteAttribute("uv");
+      return g;
+    });
+    const merged = new THREE.Mesh(mergeGeometries(geos)!, list[0].material);
+    geos.forEach((g) => g.dispose());
+    merged.castShadow = list[0].castShadow;
+    merged.receiveShadow = list[0].receiveShadow;
+    merged.matrixAutoUpdate = false;
+    return merged;
+  });
+}
+
 interface Tween {
   from: THREE.Vector3;
   to: THREE.Vector3;
@@ -208,6 +238,9 @@ class HeathScene {
   private hovered?: THREE.Mesh;
   private stripeTex = stripes();
   private raf = 0;
+  private lastFrame = 0;
+  /** Something changed that the next frame must draw, shadows included. */
+  private dirty = true;
   private visible = true;
   private dist = 15;
   private ro: ResizeObserver;
@@ -219,10 +252,14 @@ class HeathScene {
     props: Board3DProps,
   ) {
     this.props = props;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    // past 1.5 the extra pixels cost far more than they show on a board this size
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // shadows are redrawn only when a piece moves, not every frame
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.className = "board3d-canvas";
@@ -231,10 +268,9 @@ class HeathScene {
     const sun = new THREE.DirectionalLight(0xfff4e0, 2.6);
     sun.position.set(-4, 10, 5);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1536, 1536);
+    sun.shadow.mapSize.set(1024, 1024);
     Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
     sun.shadow.bias = -0.0004;
-    sun.shadow.radius = 4;
     this.scene.add(hemi, sun);
 
     this.buildTerrain(props.map);
@@ -273,6 +309,8 @@ class HeathScene {
     rim.position.y = -TILE_H - 0.5;
     this.scene.add(rim);
 
+    // every fixed piece of the heath, merged below into one mesh per material
+    const statics: THREE.Mesh[] = [];
     const tile = new THREE.BoxGeometry(0.96, TILE_H, 0.96);
     const mats = { w: std(COLORS.w), g: std(COLORS.g), y: std(COLORS.y) };
     const rock = std(COLORS.wall, { roughness: 0.95, flatShading: true });
@@ -288,7 +326,7 @@ class HeathScene {
         const h = 0.55 + hash(c) * 0.35;
         const block = new THREE.Mesh(new THREE.BoxGeometry(0.98, h, 0.98), rock);
         block.position.set(px, h / 2 - TILE_H, pz);
-        this.scene.add(shadowed(block));
+        statics.push(shadowed(block));
         for (let k = 0; k < 3; k++) {
           const s = 0.14 + hash(c, k) * 0.16;
           const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rock);
@@ -298,7 +336,7 @@ class HeathScene {
             pz + (hash(c, k + 6) - 0.5) * 0.55,
           );
           stone.rotation.set(hash(c, k + 9) * 3, hash(c, k + 12) * 3, 0);
-          this.scene.add(shadowed(stone));
+          statics.push(shadowed(stone));
         }
         continue;
       }
@@ -306,7 +344,7 @@ class HeathScene {
       const m = new THREE.Mesh(tile, mats[t]);
       m.position.set(px, -TILE_H / 2 - hash(c, 1) * 0.03, pz);
       m.receiveShadow = true;
-      this.scene.add(m);
+      statics.push(m);
       // a little life in the corners, never in the middle where the pieces stand
       const corner = (k: number): [number, number] => {
         const a = [
@@ -324,16 +362,17 @@ class HeathScene {
         trunk.position.set(tx, 0.06 * s, tz);
         const crown = new THREE.Mesh(new THREE.ConeGeometry(0.13 * s, 0.34 * s, 7), hash(c, 5) < 0.5 ? leaf : leaf2);
         crown.position.set(tx, 0.12 * s + 0.17 * s, tz);
-        this.scene.add(shadowed(trunk), shadowed(crown));
+        statics.push(shadowed(trunk), shadowed(crown));
       } else if (t === "y" && hash(c, 2) < 0.8) {
         for (let k = 0; k < 3; k++) {
           const [fx, fz] = corner(10 + k);
           const f = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), flower);
           f.position.set(fx + (hash(c, 20 + k) - 0.5) * 0.12, 0.03, fz + (hash(c, 30 + k) - 0.5) * 0.12);
-          this.scene.add(f);
+          statics.push(f);
         }
       }
     }
+    this.scene.add(...mergeStatics(statics));
   }
 
   private clear(layer: string) {
@@ -357,6 +396,7 @@ class HeathScene {
 
   update(p: Board3DProps) {
     this.props = p;
+    this.dirty = true;
     const now = performance.now();
 
     // hounds: leap to a new square in an arc
@@ -534,6 +574,7 @@ class HeathScene {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight || w;
     this.renderer.setSize(w, h, false);
+    this.dirty = true;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.fit();
@@ -571,17 +612,27 @@ class HeathScene {
 
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
-    if (!this.visible) return;
+    if (!this.visible || document.hidden) return;
     const now = performance.now();
     const t = now / 1000;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const still = REDUCED_MOTION?.matches ?? false;
+    // pieces moving get every frame; the idle shimmer (pulses, the lantern) is drawn at 30 fps,
+    // and with reduced motion nothing is drawn until something changes
+    const moving = this.tweens.size > 0 || (!still && (!!this.props.prowl || !!this.props.sway));
+    if (!moving && !this.dirty && (still || now - this.lastFrame < 33)) return;
+    this.lastFrame = now;
+    if (moving || this.dirty) this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = false;
 
     for (const [o, tw] of this.tweens) {
       const k = still ? 1 : Math.min(1, Math.max(0, (now - tw.t0) / tw.dur));
       const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       o.position.lerpVectors(tw.from, tw.to, e);
       o.position.y = Math.sin(Math.PI * k) * tw.arc;
-      if (k >= 1) this.tweens.delete(o);
+      if (k >= 1) {
+        this.tweens.delete(o);
+        this.dirty = true;
+      }
     }
 
     this.hounds.forEach((h, i) => {
@@ -590,6 +641,7 @@ class HeathScene {
       h.body.rotation.z = prowl ? Math.sin(ph) * 0.14 : h.body.rotation.z * 0.9;
       h.body.rotation.y = prowl ? Math.sin(ph * 0.5) * 0.5 : h.body.rotation.y * 0.9;
       h.body.position.y = prowl ? Math.abs(Math.sin(ph)) * 0.08 : h.body.position.y * 0.9;
+      if (!prowl && Math.abs(h.body.rotation.y) > 0.002) this.dirty = true;
       if (h.glow) h.glow.intensity = 1.1 + Math.sin(t * 9) * 0.15 + Math.sin(t * 23) * 0.08;
     });
 

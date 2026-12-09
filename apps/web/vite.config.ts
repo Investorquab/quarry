@@ -10,6 +10,8 @@ export default defineConfig({
   },
   // the relayer SDK ships WASM and workers; let Vite serve them as they are
   optimizeDeps: { exclude: ["@zama-fhe/relayer-sdk", "@fhevm/mock-utils"] },
+  // the sealing worker loads the SDK, which splits into chunks and starts workers of its own
+  worker: { format: "es" },
   build: { target: "es2022", chunkSizeWarningLimit: 4000 },
   server: { port: 5173, host: "127.0.0.1" },
 });
