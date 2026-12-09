@@ -1,12 +1,13 @@
 import { FetchRequest, JsonRpcProvider, Wallet, formatEther } from "ethers";
 import { HEATH } from "@quarry/core";
-import { Decryptor, quarryContract } from "@quarry/client";
+import { Decryptor, Phase, quarryContract, readMatch } from "@quarry/client";
 import { loadConfig } from "./config.js";
 import { Drip, DripLimiter } from "./drip.js";
 import { createFhe } from "./fhe.js";
 import { House } from "./house.js";
 import { makeServer } from "./server.js";
 import { StatsIndexer } from "./stats.js";
+import { PackStore } from "./packs.js";
 
 async function loop(name: string, ms: number, f: () => Promise<unknown>) {
   for (;;) {
@@ -38,6 +39,8 @@ async function main() {
   }
 
   const fhe = await createFhe(cfg.net, cfg.rpcUrl, provider);
+  // packs and names are kept on disk next to the service, one file per network and contract
+  const packs = new PackStore(`${cfg.dataDir}/packs-${cfg.net.name}-${cfg.quarry.toLowerCase()}.json`);
   const houseBot = new House({
     map: HEATH,
     contract,
@@ -48,6 +51,7 @@ async function main() {
     fromBlock: cfg.net.fromBlock,
     turnTimeout: Number(await contract.turnTimeout()),
     settleGraceS: cfg.net.name === "localhost" ? 3 : undefined,
+    packs,
   });
   const stats = new StatsIndexer(contract, provider, cfg.net.fromBlock, cfg.net.name === "localhost" ? 0 : undefined);
   const drip = new Drip(
@@ -71,6 +75,16 @@ async function main() {
       );
     },
     preview: (id) => houseBot.previews.get(id),
+    packs,
+    checkChase: async (id) => {
+      const m = await readMatch(contract, BigInt(id));
+      return {
+        quarry: m.quarry,
+        hounds: m.hounds,
+        round: m.round,
+        fresh: m.round === 1 && m.phase === Phase.QuarryTurn,
+      };
+    },
     health: async () => ({
       // the house loop ticks every second or two; a minute without one means it is stuck
       ok: Date.now() - houseBot.lastTick < 60_000,

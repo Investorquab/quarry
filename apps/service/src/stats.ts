@@ -115,9 +115,10 @@ export class StatsIndexer {
     return this.chases.values();
   }
 
-  list(opts: { quarry?: string; limit?: number } = {}): ChaseSummary[] {
+  list(opts: { quarry?: string; hounds?: string; limit?: number } = {}): ChaseSummary[] {
     const who = opts.quarry?.toLowerCase();
-    const all = [...this.chases.values()].filter((c) => !who || c.quarry === who);
+    const hunter = opts.hounds?.toLowerCase();
+    const all = [...this.chases.values()].filter((c) => (!who || c.quarry === who) && (!hunter || c.hounds === hunter));
     return all.reverse().slice(0, Math.min(opts.limit ?? 50, 200));
   }
 

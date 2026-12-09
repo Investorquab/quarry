@@ -28,7 +28,7 @@ import { settleOutlook } from "./ahead";
  * The chase in progress, remembered per contract and per player: a redeployed contract starts its own
  * numbering, and a wallet and the guest key never share a chase.
  */
-const matchKey = (address: string) => `quarry.match.v2.${NET.quarry.toLowerCase()}.${address.toLowerCase()}`;
+export const matchKey = (address: string) => `quarry.match.v2.${NET.quarry.toLowerCase()}.${address.toLowerCase()}`;
 /** Reads in a row that find no chase of ours under the saved number before it is forgotten. */
 const MISSING_LIMIT = 20;
 /** Sealed moves kept ready, and the longest one sealing request may take before it is asked again. */
@@ -338,12 +338,13 @@ export function useChase(account: Account) {
   /** Ask the house where its hounds are going, a few times a second, until it says or the chain does. */
   const watchPreview = useCallback(
     async (id: bigint, round: number) => {
-      const until = Date.now() + 25_000;
-      while (Date.now() < until) {
+      // a pack's hounds wait for everyone (up to 90 s), so keep asking, less often after the first seconds
+      const begun = Date.now();
+      while (Date.now() < begun + 120_000) {
         const p = await fetchPreview(id);
         if (p && p.round === round) return patch({ preview: { id, round, cells: p.cells } });
         if (p && p.round > round) return;
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => setTimeout(r, Date.now() - begun < 25_000 ? 400 : 1500));
       }
     },
     [patch],

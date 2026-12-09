@@ -15,6 +15,8 @@ import { fetchChases, recordOf } from "../lib/api";
 import { coach, type CoachLine } from "../game/coach";
 import { NET } from "../lib/env";
 import { HoundBadge, houndName } from "../components/Hound";
+import { PackPanel } from "../components/PackPanel";
+import { usePackOfMatch } from "../lib/pack";
 
 const KEYS: Record<string, Dir> = {
   ArrowUp: Dir.N,
@@ -290,7 +292,13 @@ function Game({ account }: { account: Account }) {
   // a round the player survived is still settling: let them move on (their move settles it)
   const m = useMemo(() => view.m && aheadOf(view.m, at), [view.m, at]);
   const busy = view.status.kind === "busy";
-  const myTurn = m?.phase === Phase.QuarryTurn && at !== undefined && !busy && view.movedRound !== m.round;
+  // a pack chase: the hounds wait for the host to start, then for everyone to move each round
+  const { pack, rows: packRows } = usePackOfMatch(view.matchId);
+  const packMe = pack?.players.find((p) => p.matchId === view.matchId?.toString());
+  const inPack = !!pack && !!packMe && !packMe.droppedAt;
+  const packWaiting = inPack && !pack.startedAt;
+  const myTurn =
+    m?.phase === Phase.QuarryTurn && at !== undefined && !busy && view.movedRound !== m.round && !packWaiting;
 
   const targets = useMemo(() => {
     if (!myTurn || !m) return [];
@@ -348,17 +356,43 @@ function Game({ account }: { account: Account }) {
   const covers = history?.rounds.flatMap((r) => (r.cover !== undefined ? [r.cover] : [])) ?? [];
   const ended = m?.phase === Phase.Ended;
 
-  const line = shown
-    ? coach({
-        m: shown,
-        history,
-        at,
-        possible: trail?.possible.size,
-        dashing,
-        planned,
-        friend: house !== undefined && shown.hounds.toLowerCase() !== house.toLowerCase(),
-      })
-    : undefined;
+  const others = packRows.filter((r) => r.player.matchId !== packMe?.matchId);
+  const stillMoving = others.filter((r) => r.standing === "moving").length;
+  const packLine: CoachLine | undefined =
+    !shown || shown.phase === Phase.Ended || !pack || !packMe
+      ? undefined
+      : packMe.droppedAt
+        ? {
+            tone: "act",
+            title: "You left the pack.",
+            body: "You didn't move in time, so the pack went on without you. Your chase goes on alone against the house.",
+          }
+        : packWaiting
+          ? {
+              tone: "wait",
+              title: "Waiting for the host to start the pack.",
+              body: `${pack.players.length} of ${pack.max} seats taken. You can move as soon as the hunt starts.`,
+            }
+          : shown.phase === Phase.HoundTurn && stillMoving > 0
+            ? {
+                tone: "wait",
+                title: `Waiting for ${stillMoving} more ${stillMoving === 1 ? "player" : "players"}.`,
+                body: `The hounds move once everyone has, or after ${pack.moveSeconds} seconds; whoever is too slow goes on alone.`,
+              }
+            : undefined;
+  const line =
+    packLine ??
+    (shown
+      ? coach({
+          m: shown,
+          history,
+          at,
+          possible: trail?.possible.size,
+          dashing,
+          planned,
+          friend: house !== undefined && shown.hounds.toLowerCase() !== house.toLowerCase(),
+        })
+      : undefined);
   const { safe, stamp, clearStamp } = useMoments(m);
   // the house's plan, until the chain shows its turn: the hounds move on screen as soon as it decides
   const pv = view.preview;
@@ -533,6 +567,7 @@ function Game({ account }: { account: Account }) {
                 {history && <ShareResult m={m} history={history} />}
               </div>
             )}
+            {pack && packRows.length > 0 && <PackPanel pack={pack} rows={packRows} me={account.address} />}
             <h2>The hounds</h2>
             <div className="hounds">
               {HOUNDS.map((h, i) => (

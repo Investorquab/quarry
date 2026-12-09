@@ -10,6 +10,9 @@ User=quarry
 Group=quarry
 WorkingDirectory=/opt/quarry/apps/service
 EnvironmentFile=/etc/quarry/service.env
+# packs and player names are saved here (the rest of the disk is read-only to the service)
+StateDirectory=quarry
+Environment=DATA_DIR=/var/lib/quarry
 ExecStart=/usr/bin/env node dist/main.js
 Restart=always
 RestartSec=5

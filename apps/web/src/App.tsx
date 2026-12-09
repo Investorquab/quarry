@@ -7,6 +7,8 @@ import { Chases } from "./pages/Chases";
 import { Landing } from "./pages/Landing";
 import { Hunt } from "./pages/Hunt";
 import { Leaders } from "./pages/Leaders";
+import { PackPage } from "./pages/Pack";
+import { Profile } from "./pages/Profile";
 import { exportGuestKey, getFhe, provider } from "./lib/chain";
 import { applyProfileCode, connectWallet, hasWallet, switchToGuest, useAccount } from "./lib/account";
 import { friendly } from "./lib/errors";
@@ -72,6 +74,9 @@ function AccountChip() {
         {bal === undefined ? "…" : Number(bal).toFixed(4)} ETH
       </summary>
       <div className="chip-menu">
+        <Link className="profile-link" to={`/player/${address}`} onClick={() => ref.current?.removeAttribute("open")}>
+          My profile and challenges
+        </Link>
         {kind === "guest" ? (
           <>
             <p className="fine">
@@ -169,6 +174,7 @@ function GameHeader() {
       <nav id="main-nav" className={menu ? "open" : ""} onClick={() => setMenu(false)}>
         <NavLink to="/play">Play</NavLink>
         <NavLink to="/hunt">Challenge a friend</NavLink>
+        <NavLink to="/pack">Hunt together</NavLink>
         <NavLink to="/chases">Chases</NavLink>
         <NavLink to="/leaders">Leaderboard</NavLink>
       </nav>
@@ -269,6 +275,30 @@ export function App() {
         element={
           <GamePage>
             <Hunt />
+          </GamePage>
+        }
+      />
+      <Route
+        path="/pack"
+        element={
+          <GamePage>
+            <PackPage />
+          </GamePage>
+        }
+      />
+      <Route
+        path="/pack/:id"
+        element={
+          <GamePage>
+            <PackPage />
+          </GamePage>
+        }
+      />
+      <Route
+        path="/player/:address"
+        element={
+          <GamePage>
+            <Profile />
           </GamePage>
         }
       />

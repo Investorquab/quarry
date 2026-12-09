@@ -1544,3 +1544,255 @@ button.secondary {
     gap: 0;
   }
 }
+
+/* packs: hunt together */
+a.secondary {
+  display: inline-block;
+  border: 2px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  padding: 10px 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.kicker {
+  font-family: var(--narrow);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 4px;
+}
+.pack-page .start-row {
+  margin: 18px 0;
+}
+.hounds-row {
+  display: flex;
+  gap: 10px;
+  margin: 18px 0;
+}
+.or {
+  color: var(--muted);
+  font-size: 15px;
+}
+.code-input {
+  width: 9.5em;
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  letter-spacing: 3px;
+  font-size: 17px;
+  padding: 11px 12px;
+  border: 2px solid var(--ink);
+  background: #fff;
+  text-transform: uppercase;
+}
+.name-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0;
+}
+.name-field label {
+  font-weight: 700;
+  width: 100%;
+}
+.name-field input {
+  flex: 1 1 14em;
+  min-width: 0;
+  font: inherit;
+  padding: 11px 12px;
+  border: 2px solid var(--ink);
+  background: #fff;
+}
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.spinner.dark {
+  border-color: var(--ink);
+  border-right-color: transparent;
+}
+.pack-list {
+  list-style: none;
+  padding: 0;
+  margin: 18px 0;
+  display: grid;
+  gap: 8px;
+}
+.pack-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 2px solid var(--ink);
+  background: #fff;
+  min-height: 52px;
+}
+.pack-list li.empty {
+  border-style: dashed;
+  border-color: #b9bdb4;
+  background: transparent;
+}
+.pack-list li.me {
+  border-color: var(--course);
+}
+.pack-list .seat {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  flex: none;
+}
+.pack-list li.empty .seat {
+  background: #b9bdb4;
+}
+.pack-list a {
+  color: inherit;
+  text-decoration: none;
+}
+.pack-list a:hover strong {
+  text-decoration: underline;
+}
+.pack-list em {
+  color: var(--muted);
+  font-style: normal;
+  font-size: 14px;
+}
+.tag {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-weight: 800;
+  padding: 2px 6px;
+  background: var(--open);
+}
+.st {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: #eceee8;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.st-moving {
+  background: #fff3c4;
+  color: #7a5a00;
+}
+.st-moved {
+  background: #dcefff;
+  color: #1c5f8a;
+}
+.st-escaped {
+  background: #d8f0dc;
+  color: var(--ok);
+}
+.st-caught {
+  background: #fbdcd9;
+  color: var(--bad);
+}
+.pack-panel {
+  margin: 14px 0;
+}
+.pack-list.compact {
+  margin: 8px 0 12px;
+  gap: 6px;
+}
+.pack-list.compact li {
+  padding: 8px 10px;
+  min-height: 0;
+  font-size: 15px;
+}
+@media (max-width: 600px) {
+  .pack-page .start-row > * {
+    flex: 1 1 auto;
+  }
+  .code-input {
+    flex: 1 1 8em;
+  }
+}
+
+/* profile */
+.chip-menu .profile-link {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 20px 0;
+}
+.stat-tiles > div {
+  border: 2px solid var(--ink);
+  background: #fff;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+}
+.stat-tiles strong {
+  font-size: 30px;
+  font-family: var(--narrow);
+  line-height: 1;
+}
+.stat-tiles small {
+  font-size: 15px;
+  color: var(--muted);
+}
+.stat-tiles span {
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 4px;
+}
+.challenges {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+.challenges li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 2px solid #d6d9d1;
+  background: #fff;
+}
+.challenges li.done {
+  border-color: var(--ok);
+}
+.challenges .mark {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px dashed #b9bdb4;
+  color: #fff;
+  font-weight: 800;
+}
+.challenges li.done .mark {
+  background: var(--ok);
+  border: 2px solid var(--ok);
+}
+.challenges .prog {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.profile code {
+  word-break: break-all;
+}

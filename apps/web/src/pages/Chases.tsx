@@ -37,7 +37,7 @@ function ago(t: number): string {
   return `${Math.round(s / 86400)} d ago`;
 }
 
-function Table({ rows, empty }: { rows: ChaseSummary[]; empty: React.ReactNode }) {
+export function Table({ rows, empty }: { rows: ChaseSummary[]; empty: React.ReactNode }) {
   if (rows.length === 0) return <p className="fine">{empty}</p>;
   return (
     <div className="table-wrap">

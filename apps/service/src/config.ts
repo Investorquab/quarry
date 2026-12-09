@@ -19,6 +19,8 @@ export interface Config {
   corsOrigin: string;
   trustProxy: boolean;
   pollMs: number;
+  /** Where packs and display names are saved. */
+  dataDir: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -44,5 +46,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     corsOrigin: env.CORS_ORIGIN || "*",
     trustProxy: env.TRUST_PROXY === "1",
     pollMs: Number(env.POLL_MS || (net.name === "localhost" ? 500 : 1000)),
+    dataDir: env.DATA_DIR || "data",
   };
 }

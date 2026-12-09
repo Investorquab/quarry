@@ -3,14 +3,20 @@ import { Link } from "react-router-dom";
 import { HEATH } from "@quarry/core";
 import { fetchLeaders, type Leaders as Board } from "../lib/api";
 import { useAccount } from "../lib/account";
+import { namesOf } from "../lib/pack";
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 export function Leaders() {
   const me = useAccount().address.toLowerCase();
   const [b, setB] = useState<Board | null>();
+  const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => {
-    const load = () => fetchLeaders().then(setB);
+    const load = () =>
+      fetchLeaders().then(async (x) => {
+        setB(x);
+        if (x) setNames(await namesOf([...new Set([...x.hiders, ...x.hunters].map((r) => r.address))]));
+      });
     void load();
     const t = setInterval(load, 15000);
     return () => clearInterval(t);
@@ -18,7 +24,8 @@ export function Leaders() {
 
   const who = (a: string) => (
     <>
-      <code>{short(a)}</code> {a === me && <span className="you-tag">you</span>}
+      <Link to={`/player/${a}`}>{names[a.toLowerCase()] ?? <code>{short(a)}</code>}</Link>{" "}
+      {a === me && <span className="you-tag">you</span>}
     </>
   );
 

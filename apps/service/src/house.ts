@@ -1,9 +1,11 @@
 import { Transaction, dataSlice, type Contract, type Provider } from "ethers";
-import { distances, planHoundTurn, type GameMap } from "@quarry/core";
+import { distances, planHoundTurn, type GameMap, type Trail } from "@quarry/core";
+import { PACK_MOVE_S, standings, type Pack, type PackStore } from "./packs.js";
 import {
   DEFAULT_TIP,
   Decryptor,
   NO_SNIFF,
+  Outcome,
   Phase,
   lowFees,
   publicDecrypt,
@@ -56,9 +58,14 @@ export interface HouseOptions {
    * inside their next move (settleAndMove), which saves a block, so the house only steps in if they don't.
    */
   settleGraceS?: number;
+  /** Packs of players sharing one set of hounds; their hound turns are taken together. */
+  packs?: PackStore;
   log?: (msg: string) => void;
   logError?: (msg: string) => void;
 }
+
+/** A pack that hasn't started this long after it was made is given up: its chases go on solo. */
+const PACK_LOBBY_MS = 10 * 60_000;
 
 /** The player calls that can start a hounds' turn. */
 const EARLY_CALLS = new Set(["move", "dash", "settleAndMove", "settleAndDash"]);
@@ -128,6 +135,8 @@ export class House {
   readonly previews = new Map<string, { round: number; cells: number[]; at: number }>();
   private warmed = new Set<string>();
   private sending: Promise<unknown> = Promise.resolve();
+  /** When each pack was first seen waiting on round r, to leave a player behind who doesn't move. */
+  private packRound = new Map<string, number>();
   private nextNonce?: number;
 
   constructor(readonly o: HouseOptions) {
@@ -147,6 +156,7 @@ export class House {
     const count: bigint = await c.matchCount();
     for (let id = this.scanned + 1n; id <= count; id++) this.active.add(id);
     this.scanned = count;
+    await this.tickPacks();
     for (const id of [...this.active]) {
       try {
         // one stuck RPC call or relayer request must never freeze every chase
@@ -177,6 +187,7 @@ export class House {
       switch (m.phase) {
         case Phase.HoundTurn:
           if (m.hounds.toLowerCase() !== this.o.house.toLowerCase()) return this.maybeTimeout(m).then(() => false);
+          if (this.packFor(id)) return false; // taken with the rest of its pack
           block = await this.houndTurn(m);
           break;
         case Phase.QuarryTurn:
@@ -268,6 +279,111 @@ export class House {
     return sniffs;
   }
 
+  /**
+   * The pack whose shared hounds move this chase, if any. A player left behind (they didn't move in
+   * time) goes on alone against the house, as does everyone in a pack that never started: neither
+   * may sit out the hounds' turn and claim a timeout win.
+   */
+  packFor(id: bigint, now = Date.now()): Pack | undefined {
+    const p = this.o.packs?.packOf(id.toString());
+    if (!p) return undefined;
+    if (p.players.find((x) => x.matchId === id.toString())?.droppedAt) return undefined;
+    if (!p.startedAt && now - p.createdAt > PACK_LOBBY_MS) return undefined;
+    return p;
+  }
+
+  private async tickPacks() {
+    for (const p of this.o.packs?.running() ?? []) {
+      try {
+        await withTimeout(this.packStep(p), STEP_TIMEOUT_MS, `pack ${p.id} step`);
+      } catch (e) {
+        const refused = contractRefusal(this.o.contract, e);
+        if (refused) this.log(`pack ${p.id}: skipped, the contract said ${refused}`);
+        else (this.o.logError ?? console.error)(`[house] pack ${p.id}: ${(e as Error).message?.slice(0, 300)}`);
+      }
+    }
+  }
+
+  /**
+   * One pack's turn: once everyone still in has moved this round, plan one hound move against all of
+   * them together (every square any of them could be on) and send it to each of their chases. A
+   * player who hasn't moved within PACK_MOVE_S is left behind and plays on alone.
+   */
+  async packStep(p: Pack, now = Date.now()): Promise<void> {
+    const store = this.o.packs!;
+    const c = this.o.contract;
+    const all = await Promise.all(p.players.map(async (pl) => ({ pl, m: await readMatch(c, BigInt(pl.matchId)) })));
+    const live = all.filter((x) => !x.pl.droppedAt && x.m.phase !== Phase.Ended);
+    if (live.length === 0) {
+      const { winners } = standings(
+        all.map(({ pl, m }) => ({
+          address: pl.address,
+          matchId: pl.matchId,
+          result: pl.droppedAt
+            ? "out"
+            : m.outcome === Outcome.Escaped || m.outcome === Outcome.HoundsTimedOut
+              ? "escaped"
+              : m.outcome === Outcome.Caught
+                ? "caught"
+                : "out",
+          round: m.round,
+        })),
+      );
+      store.finish(p, winners);
+      this.log(`pack ${p.id}: finished`);
+      return;
+    }
+    // the round each player moves next: a round waiting for its result means they've yet to move the next one
+    const next = (m: MatchState) => (m.phase === Phase.Settling ? m.round + 1 : m.round);
+    const round = Math.min(...live.map((x) => next(x.m)));
+    const ready = (m: MatchState) => m.phase === Phase.HoundTurn && m.round === round;
+    const waiting = live.filter((x) => !ready(x.m));
+    const key = `${p.id}:${round}`;
+    if (!this.packRound.has(key)) this.packRound.set(key, now);
+    if (waiting.length > 0) {
+      if (now - this.packRound.get(key)! < PACK_MOVE_S * 1000) return;
+      for (const w of waiting) {
+        store.drop(p, w.pl.matchId, round);
+        this.log(`pack ${p.id}: chase ${w.pl.matchId} didn't move round ${round} in time, the pack goes on without it`);
+      }
+      if (waiting.length === live.length) return;
+    }
+    const movers = live.filter((x) => ready(x.m));
+    if (movers.some((x) => this.acted.has(`${x.m.id}:${round}:${Phase.HoundTurn}`))) return; // in flight
+    // every square any of them could be on, from what the hounds may know of each
+    const possible = new Set<number>();
+    for (const { m } of movers) {
+      const history = await readHistory(c, m.id, this.starts!, this.o.fromBlock);
+      for (const cell of trailFrom(this.o.map, history, await this.sniffsFor(m, history)).possible) possible.add(cell);
+    }
+    const from = movers[0].m.houndCells;
+    const plan = planHoundTurn(this.o.map, this.dist, from, { possible } as unknown as Trail);
+    const sniffer = plan.sniffer < 0 ? NO_SNIFF : plan.sniffer;
+    for (const { m } of movers) {
+      this.acted.set(`${m.id}:${round}:${Phase.HoundTurn}`, now);
+      this.previews.set(m.id.toString(), { round, cells: plan.cells, at: now });
+    }
+    const results = await Promise.allSettled(
+      movers.map(({ m }) =>
+        this.send(
+          `pack ${p.id} match ${m.id} round ${round}: hounds to ${plan.cells.join(",")} sniff ${sniffer}`,
+          "houndTurn",
+          [m.id, plan.cells, sniffer],
+          { gasLimit: EARLY_GAS },
+        ),
+      ),
+    );
+    results.forEach((r, i) => {
+      if (r.status === "rejected") {
+        this.acted.delete(`${movers[i].m.id}:${round}:${Phase.HoundTurn}`);
+        (this.o.logError ?? console.error)(
+          `[house] pack ${p.id} match ${movers[i].m.id}: ${String(r.reason).slice(0, 200)}`,
+        );
+      }
+    });
+    this.packRound.delete(key);
+  }
+
   async houndTurn(m: MatchState) {
     const history = await readHistory(this.o.contract, m.id, this.starts!, this.o.fromBlock);
     const turn = decideTurn(this.o.map, this.dist, m, history, await this.sniffsFor(m, history));
@@ -323,6 +439,7 @@ export class House {
     const m = await readMatch(this.o.contract, id);
     if (m.hounds.toLowerCase() !== this.o.house.toLowerCase()) return "not a house chase";
     if (tx.from.toLowerCase() !== m.quarry.toLowerCase()) return "not the player";
+    if (this.packFor(id)) return "pack chase: the hounds wait for everyone";
     const settles = call.name.startsWith("settleAnd");
     const dashed = call.name === "dash" || call.name === "settleAndDash";
     let round = m.round;

@@ -16,7 +16,7 @@ chase ends, your whole route is published with a decryption proof and re-checked
 | **Play**               | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet |
 | **Contract (Sepolia)** | [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)                  |
 | **Source**             | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol)                                                                               |
-| **Tests**              | 71 contract tests on the FHEVM mock, 60 unit tests, run on every push                                                                            |
+| **Tests**              | 71 contract tests on the FHEVM mock, 73 unit tests, run on every push                                                                            |
 
 ![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
 
@@ -25,6 +25,7 @@ chase ends, your whole route is published with a decryption proof and re-checked
 - [Why this needs FHE](#why-this-needs-fhe)
 - [How a chase goes](#how-a-chase-goes)
 - [The Royal Hunt](#the-royal-hunt)
+- [Play together](#play-together)
 - [What is hidden from whom](#what-is-hidden-from-whom)
 - [How FHE is used](#how-fhe-is-used)
 - [Architecture](#architecture)
@@ -85,6 +86,22 @@ They play only on what any hound player could know: where they stand, the square
 cover broke, and their own sniff answers. Or **challenge a friend**: send a link, and your friend plays
 the hounds from their own browser, just as blind. Friend chases rank the hunter on the leaderboard;
 only chases against the house rank the hider, so an easy friend can't be used to farm escapes.
+
+## Play together
+
+| Mode                   | How it works                                                                                                                                                                                                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Challenge a friend** | You play the hounds against a friend. Send the link; when they accept, your hunt opens by itself. You see only what a hound may: the sniff answers.                                                                                                                                                                |
+| **Hunt together**      | Up to four players hide on the same map from the same three hounds. Each round the house waits until everyone has moved, then plans one move against all of them at once and plays it in every chase. Caught players are out, the rest play on, and whoever lasts longest wins. Nobody sees anybody else's square. |
+| **Profiles**           | Every player has a page: name, record, the friends they hunted, packs won, and nine challenges counted from public results.                                                                                                                                                                                        |
+
+A pack needs no new contract: each player plays an ordinary chase, checked like a solo one. The
+service holds who is in which pack, and every join, start and name is signed by the player's key,
+so nobody can join or name someone else. A player who doesn't move within 90 seconds is dropped
+from the pack and plays on alone against the house, so walking away never wins anything.
+
+A guest key lives in the browser. To play as the same player elsewhere, copy the profile code from
+the account menu and paste it on the other device, or switch to a wallet at any time.
 
 ## What is hidden from whom
 
@@ -229,11 +246,11 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
   - timeouts;
   - route publishing: forged, twice, after a timeout;
   - a whole chase agrees with `@quarry/core`.
-- **60 unit tests** (Vitest):
+- **73 unit tests** (Vitest):
   - the rules and the hounds' AI;
   - client helpers;
-  - the service: drip limits and reserve, leaderboard, settle grace, the house's moves;
-  - the web app: the coach, error messages, the result card.
+  - the service: drip limits and reserve, leaderboard, settle grace, the house's moves, packs and names;
+  - the web app: the coach, error messages, the result card, pack rankings.
 
 ## Judge guide: five minutes
 
@@ -241,7 +258,8 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
 2. Make a few moves. Watch the coach: your move is checked in secret, the hounds move, one bit comes back with a proof.
 3. Finish the chase (or get caught). The route draws itself, and the contract's check is linked.
 4. On the landing page, open **How it's fair** and press **Try to find the Quarry**: the relayer refuses a stranger's key.
-5. Read [`Quarry.sol`](contracts/contracts/Quarry.sol) and the [tests](contracts/test).
+5. Open **Hunt together** in a second browser (or on a phone), join the same pack, and play a round together: the hounds wait for both of you.
+6. Read [`Quarry.sol`](contracts/contracts/Quarry.sol) and the [tests](contracts/test).
 
 ## Run it locally
 
@@ -282,6 +300,8 @@ Settings are listed in [`apps/service/.env.example`](apps/service/.env.example).
 - Each round waits for a Sepolia block and Zama's relayer, so a round takes seconds, not milliseconds.
 - The house hounds run on our server; if it is down, they time out and the chase ends.
 - One map for now.
+- A pack's round waits for its slowest player, up to 90 seconds, and the house pays one hound move per player each round.
+- Pack membership and names are kept by the service (in `DATA_DIR`, `data/` by default), not on chain.
 
 ## License
 

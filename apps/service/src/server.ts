@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Drip } from "./drip.js";
 import { leaders, type StatsIndexer } from "./stats.js";
+import { PACK_MAX, PACK_MOVE_S, type ChaseCheck, type Pack, type PackStore } from "./packs.js";
 
 export interface ServerDeps {
   drip: Drip;
@@ -14,6 +15,24 @@ export interface ServerDeps {
   /** The house's address: its hound play doesn't count on the hunters' board. */
   house: string;
   trustProxy: boolean;
+  /** Packs and display names; absent, those endpoints answer 404. */
+  packs?: PackStore;
+  /** A chase as the contract has it, to accept it into a pack. */
+  checkChase?: (matchId: string) => Promise<ChaseCheck>;
+}
+
+function packView(p: Pack, store: PackStore) {
+  return {
+    id: p.id,
+    host: p.host,
+    createdAt: p.createdAt,
+    startedAt: p.startedAt ?? null,
+    finishedAt: p.finishedAt ?? null,
+    winners: p.winners ?? [],
+    max: PACK_MAX,
+    moveSeconds: PACK_MOVE_S,
+    players: p.players.map((pl) => ({ ...pl, name: store.nameOf(pl.address) ?? null })),
+  };
 }
 
 // a signed move carries its encrypted inputs and proofs: a few kilobytes
@@ -58,11 +77,71 @@ export function makeServer(d: ServerDeps): Server {
       if (req.method === "GET" && path === "/api/stats") return send(res, 200, d.stats.stats);
       if (req.method === "GET" && path === "/api/chases") {
         const quarry = url.searchParams.get("quarry") ?? undefined;
-        if (quarry !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(quarry))
+        const hounds = url.searchParams.get("hounds") ?? undefined;
+        if ([quarry, hounds].some((a) => a !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(a)))
           return send(res, 400, { error: "bad address" });
-        return send(res, 200, d.stats.list({ quarry }));
+        return send(res, 200, d.stats.list({ quarry, hounds, limit: 200 }));
       }
       if (req.method === "GET" && path === "/api/leaders") return send(res, 200, leaders(d.stats.all(), d.house));
+      if (req.method === "GET" && path === "/api/player") {
+        const a = url.searchParams.get("a") ?? "";
+        if (!/^0x[0-9a-fA-F]{40}$/.test(a)) return send(res, 400, { error: "bad address" });
+        return send(res, 200, {
+          address: a.toLowerCase(),
+          name: d.packs?.nameOf(a) ?? null,
+          packs: d.packs?.recordOf(a) ?? { played: 0, won: 0 },
+        });
+      }
+      if (path.startsWith("/api/pack") || path.startsWith("/api/name")) {
+        const store = d.packs;
+        if (!store) return send(res, 404, { error: "not found" });
+        const fail = (e: unknown) => send(res, 400, { ok: false, reason: (e as Error).message });
+        if (req.method === "GET" && path === "/api/pack") {
+          const id = url.searchParams.get("id") ?? "";
+          const match = url.searchParams.get("match") ?? "";
+          const p = id ? store.get(id) : /^\d{1,12}$/.test(match) ? store.packOf(match) : undefined;
+          return send(res, 200, p ? packView(p, store) : {});
+        }
+        if (req.method === "POST" && path === "/api/pack") {
+          const { packId, matchId, signature, create } = await readJson(req);
+          if (typeof matchId !== "string" || !/^\d{1,12}$/.test(matchId) || typeof signature !== "string")
+            return send(res, 400, { ok: false, reason: "matchId and signature required" });
+          if (typeof packId !== "string" || !/^[A-Za-z0-9]{6}$/.test(packId))
+            return send(res, 400, { ok: false, reason: "bad pack code" });
+          if (!d.checkChase) return send(res, 404, { error: "not found" });
+          try {
+            const p = store.join(packId, matchId, signature, await d.checkChase(matchId), d.house, create === true);
+            return send(res, 200, packView(p, store));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+        if (req.method === "POST" && path === "/api/pack/start") {
+          const { packId, signature } = await readJson(req);
+          if (typeof packId !== "string" || typeof signature !== "string")
+            return send(res, 400, { ok: false, reason: "packId and signature required" });
+          try {
+            return send(res, 200, packView(store.start(packId, signature), store));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+        if (req.method === "POST" && path === "/api/name") {
+          const { name, signature } = await readJson(req);
+          if (typeof name !== "string" || typeof signature !== "string")
+            return send(res, 400, { ok: false, reason: "name and signature required" });
+          try {
+            return send(res, 200, store.setName(name, signature));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+        if (req.method === "GET" && path === "/api/names") {
+          const list = (url.searchParams.get("a") ?? "").split(",").filter((a) => /^0x[0-9a-fA-F]{40}$/.test(a));
+          return send(res, 200, store.namesOf(list.slice(0, 200)));
+        }
+        return send(res, 404, { error: "not found" });
+      }
       if (req.method === "GET" && path === "/api/turn") {
         const id = url.searchParams.get("id") ?? "";
         const p = /^\d{1,12}$/.test(id) ? d.preview?.(id) : undefined;

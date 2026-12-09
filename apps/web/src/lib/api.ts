@@ -59,6 +59,8 @@ export async function fetchStats(): Promise<Stats | null> {
 export interface ChaseSummary {
   id: string;
   quarry: string;
+  /** Who played the hounds: the house, or a friend (missing when read straight from the chain). */
+  hounds?: string;
   startedAt: number;
   rounds: number;
   outcome: number;
@@ -66,9 +68,10 @@ export interface ChaseSummary {
   routeLegal?: boolean;
 }
 
-export async function fetchChases(quarry?: string): Promise<ChaseSummary[] | null> {
+export async function fetchChases(quarry?: string, hounds?: string): Promise<ChaseSummary[] | null> {
   try {
-    const res = await fetch(`${API}/api/chases${quarry ? `?quarry=${quarry}` : ""}`);
+    const q = quarry ? `?quarry=${quarry}` : hounds ? `?hounds=${hounds}` : "";
+    const res = await fetch(`${API}/api/chases${q}`);
     return res.ok ? res.json() : null;
   } catch {
     return null;
@@ -98,4 +101,19 @@ export function recordOf(chases: ChaseSummary[]) {
     escapes: done.filter((c) => c.outcome === 1).length,
     best: done.reduce((m, c) => Math.max(m, survived(c)), 0),
   };
+}
+
+export interface PlayerInfo {
+  address: string;
+  name: string | null;
+  packs: { played: number; won: number };
+}
+
+export async function fetchPlayer(address: string): Promise<PlayerInfo | null> {
+  try {
+    const res = await fetch(`${API}/api/player?a=${address}`);
+    return res.ok ? res.json() : null;
+  } catch {
+    return null;
+  }
 }
