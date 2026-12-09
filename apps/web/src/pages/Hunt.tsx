@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { HEATH, HOUNDS, distances, isLegalHoundMove, label, openCells, planHoundTurn } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, readMatch, type MatchState } from "@quarry/client";
 import { Board } from "../components/Board";
@@ -24,6 +24,9 @@ function HuntHome({ account }: { account: Account }) {
   const link = `${location.origin}/play?hunter=${account.address}`;
   const [copied, setCopied] = useState(false);
   const [hunts, setHunts] = useState<MatchState[]>();
+  const navigate = useNavigate();
+  /** The chases already there when the page opened: a new one is a friend who just accepted. */
+  const seen = useRef<Set<string>>();
 
   useEffect(() => {
     let stop = false;
@@ -31,18 +34,26 @@ function HuntHome({ account }: { account: Account }) {
       try {
         const ids = await myHunts(account.address);
         const ms = await Promise.all(ids.slice(0, 20).map((i) => readMatch(readOnlyQuarry, i)));
-        if (!stop) setHunts(ms);
+        if (stop) return;
+        if (!seen.current) seen.current = new Set(ids.map(String));
+        else {
+          const fresh = ms.find((m) => !seen.current!.has(m.id.toString()) && m.phase !== Phase.Ended);
+          ids.forEach((i) => seen.current!.add(i.toString()));
+          // the friend just accepted: go straight to the chase
+          if (fresh) return navigate(`/hunt/${fresh.id}`);
+        }
+        setHunts(ms);
       } catch {
         if (!stop) setHunts((h) => h ?? []);
       }
     };
     void load();
-    const t = setInterval(load, 5000);
+    const t = setInterval(load, 3000);
     return () => {
       stop = true;
       clearInterval(t);
     };
-  }, [account.address]);
+  }, [account.address, navigate]);
 
   const copy = async () => {
     await navigator.clipboard?.writeText(link);
@@ -59,7 +70,7 @@ function HuntHome({ account }: { account: Account }) {
       </p>
       <ol className="rules big">
         <li>Send your friend this link.</li>
-        <li>When they start, their chase appears below. Open it.</li>
+        <li>Keep this page open. When they accept, their chase opens here by itself.</li>
         <li>Each round, move your three hounds and pick one to sniff. Land on them to win.</li>
       </ol>
       <div className="share">
@@ -76,7 +87,7 @@ function HuntHome({ account }: { account: Account }) {
       {!hunts ? (
         <p className="fine">Looking for chases…</p>
       ) : hunts.length === 0 ? (
-        <p className="fine">None yet. When your friend accepts, their chase shows up here by itself.</p>
+        <p className="fine">Waiting for your friend. Their chase opens here by itself when they accept.</p>
       ) : (
         <ul className="hunts">
           {hunts.map((m) => (

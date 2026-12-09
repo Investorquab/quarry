@@ -121,6 +121,11 @@ export class House {
   lastTick = Date.now();
   private starts?: [number, number, number];
   private earlyDone = new Set<string>();
+  /**
+   * The hounds' next squares as soon as an early turn is planned, by chase: the player's screen
+   * can show them moving before the block lands. They become public on chain anyway.
+   */
+  readonly previews = new Map<string, { round: number; cells: number[]; at: number }>();
   private warmed = new Set<string>();
   private sending: Promise<unknown> = Promise.resolve();
   private nextNonce?: number;
@@ -200,7 +205,12 @@ export class House {
    * Send a transaction, wait for it, and return the block it landed in. Broadcasts go out one at a
    * time with nonces counted here, since an early hound turn can be in flight while the loop sends.
    */
-  private async send(what: string, fn: string, args: unknown[], opts: { gasLimit?: bigint; tip?: bigint } = {}) {
+  private async send(
+    what: string,
+    fn: string,
+    args: unknown[],
+    opts: { gasLimit?: bigint; tip?: bigint; onSent?: () => void } = {},
+  ) {
     const c = this.o.contract;
     const next = this.sending.then(async () => {
       const pending = await this.o.provider.getTransactionCount(this.o.house, "pending");
@@ -220,6 +230,7 @@ export class House {
     }) as Promise<{ hash: string }>;
     this.sending = next.catch(() => undefined);
     const sent = await next;
+    opts.onSent?.();
     const receipt = await this.o.provider.waitForTransaction(sent.hash, 1, 90_000);
     if (!receipt) throw new Error(`${what}: not confirmed in 90 s ${sent.hash}`);
     if (receipt.status === 0) throw new Error(`${what}: reverted ${sent.hash}`);
@@ -276,6 +287,7 @@ export class House {
    * loop sends the turn once the move lands, as before.
    */
   async early(id: bigint, hash: string, raw?: string): Promise<string> {
+    const t0 = Date.now();
     if (this.earlyDone.has(`${id}:${hash}`)) return "seen";
     this.earlyDone.add(`${id}:${hash}`);
     const p = this.o.provider;
@@ -342,18 +354,28 @@ export class House {
     const sniffs = await this.sniffsFor(m, history);
     const turn = decideTurn(this.o.map, this.dist, { ...m, round, phase: Phase.HoundTurn }, history, sniffs);
     this.acted.set(key, Date.now());
+    const planned = Date.now() - t0;
+    this.previews.set(id.toString(), { round, cells: turn.cells, at: Date.now() });
+    if (this.previews.size > 500) this.previews.delete(this.previews.keys().next().value!);
     // the claim on this turn is short: if the early turn hasn't landed in 30 s, whatever the reason,
     // the normal loop may take the turn (it checks the chain first, so it never moves the hounds twice)
     const release = setTimeout(() => this.acted.get(key) === claimed && this.acted.delete(key), EARLY_CLAIM_MS);
     const claimed = this.acted.get(key);
     try {
-      await this.send(
+      let broadcast = 0;
+      const block = await this.send(
         `match ${id} round ${round}: hounds to ${turn.cells.join(",")} sniff ${turn.sniffer} (early)`,
         "houndTurn",
         [id, turn.cells, turn.sniffer],
-        { gasLimit: EARLY_GAS, tip: DEFAULT_TIP / 2n },
+        { gasLimit: EARLY_GAS, tip: DEFAULT_TIP / 2n, onSent: () => (broadcast = Date.now() - t0) },
       );
-      return "sent";
+      const move = await p.getTransactionReceipt(hash).catch(() => null);
+      const where = move
+        ? move.blockNumber === block
+          ? "same block as the move"
+          : `move in block ${move.blockNumber}`
+        : "";
+      return `sent: planned in ${planned} ms, broadcast in ${broadcast} ms, mined in block ${block} ${where}`.trim();
     } catch (e) {
       this.acted.delete(key); // landed before the move: the normal loop takes the turn
       throw e;

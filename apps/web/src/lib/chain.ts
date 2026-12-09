@@ -73,8 +73,13 @@ export async function sendMove(c: Contract, fn: string, id: bigint, ...args: unk
   try {
     await provider.broadcastTransaction(raw);
   } catch (e) {
-    // the house passes the move on through its own node too, and may get there first
-    if (!/already known|known transaction|already imported|already exists/i.test((e as Error).message ?? "")) throw e;
+    // the house passes the move on through its own node too, and may get there first, even have it
+    // mined already: then our copy is refused ("already known", "nonce too low"), and that's fine
+    for (let i = 0; i < 4; i++) {
+      if (await provider.getTransaction(hash).catch(() => null)) return { hash };
+      await new Promise((r) => setTimeout(r, 750));
+    }
+    throw e;
   }
   return { hash };
 }
@@ -94,6 +99,18 @@ export function guestWallet(): Wallet | HDNodeWallet {
 
 export function exportGuestKey(): string | null {
   return localStorage.getItem(KEY);
+}
+
+/**
+ * Play as the same guest on this device: the profile code is the guest key from another browser.
+ * Throws if it isn't a key. The key this browser had is replaced, so the player copies it first.
+ */
+export function importGuestKey(code: string): void {
+  const key = code.trim().startsWith("0x") ? code.trim() : `0x${code.trim()}`;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key))
+    throw new Error("That isn't a profile code: it should be 64 letters and digits.");
+  new Wallet(key); // a valid secp256k1 key, or this throws
+  localStorage.setItem(KEY, key);
 }
 
 export const readOnlyQuarry = quarryContract(NET.quarry, provider);

@@ -35,6 +35,17 @@ export function announceMove(id: bigint, hash: string, raw?: string): void {
   }).catch(() => undefined);
 }
 
+/** The house's planned hound squares for a chase, once it has decided (before its turn is mined). */
+export async function fetchPreview(id: bigint): Promise<{ round: number; cells: number[] } | null> {
+  try {
+    const res = await fetch(`${API}/api/turn?id=${id}`);
+    const p = res.ok ? await res.json() : null;
+    return Array.isArray(p?.cells) ? p : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchStats(): Promise<Stats | null> {
   try {
     const res = await fetch(`${API}/api/stats`);

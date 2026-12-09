@@ -8,6 +8,8 @@ export interface ServerDeps {
   health: () => Promise<Record<string, unknown>>;
   /** A player's move was broadcast (chase id, transaction hash); handled in the background. */
   onTurn?: (id: bigint, hash: string, raw?: string) => void;
+  /** The house's planned hound squares for a chase, once it has decided its early turn. */
+  preview?: (id: string) => { round: number; cells: number[]; at: number } | undefined;
   corsOrigin: string;
   /** The house's address: its hound play doesn't count on the hunters' board. */
   house: string;
@@ -61,6 +63,12 @@ export function makeServer(d: ServerDeps): Server {
         return send(res, 200, d.stats.list({ quarry }));
       }
       if (req.method === "GET" && path === "/api/leaders") return send(res, 200, leaders(d.stats.all(), d.house));
+      if (req.method === "GET" && path === "/api/turn") {
+        const id = url.searchParams.get("id") ?? "";
+        const p = /^\d{1,12}$/.test(id) ? d.preview?.(id) : undefined;
+        // nothing planned yet is a normal answer while the browser asks a few times a second
+        return send(res, 200, p && Date.now() - p.at < 120_000 ? p : {});
+      }
       if (req.method === "POST" && path === "/api/turn") {
         // the player's browser just broadcast a move: the house can send its hounds without waiting for it to land
         const { id, hash, raw } = await readJson(req);

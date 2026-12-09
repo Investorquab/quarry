@@ -19,6 +19,7 @@ import { confirm, getFhe, provider, readOnlyQuarry, send, sendMove } from "../li
 import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
 import { seal, stopWorker, warmSealer } from "../lib/seal";
+import { fetchPreview } from "../lib/api";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
 import { settleOutlook } from "./ahead";
@@ -106,6 +107,8 @@ export interface ChaseView {
   status: Status;
   /** The round this player already sent a move for: controls stay locked even if a lagging node still shows it. */
   movedRound?: number;
+  /** Where the house's hounds are going this round, as soon as it has decided: shown before the block lands. */
+  preview?: { id: bigint; round: number; cells: number[] };
 }
 
 /** One player's chase. The caller remounts it (with a React key) when the account changes. */
@@ -332,6 +335,20 @@ export function useChase(account: Account) {
     };
   }, [view.matchId, refresh, patch, prefetchPack, roundResult, currentAt]);
 
+  /** Ask the house where its hounds are going, a few times a second, until it says or the chain does. */
+  const watchPreview = useCallback(
+    async (id: bigint, round: number) => {
+      const until = Date.now() + 25_000;
+      while (Date.now() < until) {
+        const p = await fetchPreview(id);
+        if (p && p.round === round) return patch({ preview: { id, round, cells: p.cells } });
+        if (p && p.round > round) return;
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    },
+    [patch],
+  );
+
   const ensureGas = useCallback(
     () =>
       ensureGasFor(walletRef.current.address, () =>
@@ -423,6 +440,7 @@ export function useChase(account: Account) {
           : dirs.length > 1
             ? await sendMove(c, "dash", id, enc.handles[0], enc.handles[1], enc.proof)
             : await sendMove(c, "move", id, enc.handles[0], enc.proof);
+        void watchPreview(id, m ? (pending ? m.round + 1 : m.round) : 1);
         await confirm(tx);
         // show the new turn before unlocking the controls, so a second click can't land in a finished turn
         patch({ movedRound: m && (pending ? m.round + 1 : m.round) });

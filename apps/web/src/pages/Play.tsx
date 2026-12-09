@@ -5,7 +5,8 @@ import { DIRS, Dir, HEATH, HOUNDS, label, quarryStep, towards } from "@quarry/co
 import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory, type MatchState } from "@quarry/client";
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
-import { useAccount, type Account } from "../lib/account";
+import { connectWallet, hasWallet, useAccount, type Account } from "../lib/account";
+import { play as sfx, setSound, useSoundOn } from "../lib/sound";
 import { BoardView, ViewToggle } from "../components/BoardView";
 import { useChase } from "../game/useChase";
 import { aheadOf } from "../game/ahead";
@@ -67,9 +68,16 @@ function Rules({
         <strong>The twist:</strong> your position is encrypted on chain. The hounds, our server and everyone else
         can&apos;t see you. When the chase ends, the contract proves you never cheated.
       </p>
-      <button className="primary" onClick={onStart} disabled={busy}>
-        {hunter ? "Accept and start hiding" : "Start a chase"}
-      </button>
+      <div className="start-row">
+        <button className="primary" onClick={onStart} disabled={busy}>
+          {hunter ? (account.kind === "guest" ? "Accept as a guest" : "Accept and start hiding") : "Start a chase"}
+        </button>
+        {hunter && account.kind === "guest" && hasWallet() && (
+          <button className="secondary" onClick={() => void connectWallet().catch(() => undefined)} disabled={busy}>
+            Use my wallet instead
+          </button>
+        )}
+      </div>
       {!hunter && (
         <p>
           Or <Link to="/hunt">challenge a friend</Link>: you play the hounds, they hide.
@@ -115,18 +123,54 @@ function useMoments(m: MatchState | undefined) {
     const ended = m.phase === Phase.Ended;
     if (prev.round !== undefined && !ended && m.round > prev.round && m.phase === Phase.QuarryTurn) {
       setSafe(m.round - 1);
+      sfx("safe");
       const t = setTimeout(() => setSafe(undefined), 2200);
       seen.current = { round: m.round, ended };
       return () => clearTimeout(t);
     }
     // only celebrate an ending seen live, not one reloaded long after
     if (prev.round !== undefined && !prev.ended && ended) {
-      if (m.outcome === Outcome.Caught) setStamp("caught");
-      if (m.outcome === Outcome.Escaped) setStamp("escaped");
+      if (m.outcome === Outcome.Caught) {
+        setStamp("caught");
+        sfx("caught");
+      }
+      if (m.outcome === Outcome.Escaped) {
+        setStamp("escaped");
+        sfx("escaped");
+      }
     }
     seen.current = { round: m.round, ended };
   }, [m?.round, m?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
   return { safe, stamp, clearStamp: () => setStamp(undefined) };
+}
+
+/** The hounds padding off when they move, and a sniff when one sniffs. */
+function useHoundSounds(hounds: number[] | undefined, sniffKey: string | undefined = "") {
+  const key = hounds?.join(",");
+  const last = useRef(key);
+  useEffect(() => {
+    if (last.current !== undefined && key !== undefined && key !== last.current) sfx("hounds");
+    last.current = key;
+  }, [key]);
+  const lastSniff = useRef(sniffKey);
+  useEffect(() => {
+    if (sniffKey && sniffKey !== lastSniff.current) sfx("sniff");
+    lastSniff.current = sniffKey;
+  }, [sniffKey]);
+}
+
+function SoundToggle() {
+  const on = useSoundOn();
+  return (
+    <button
+      className="sound-toggle"
+      onClick={() => setSound(!on)}
+      aria-pressed={on}
+      title={on ? "Sound on" : "Sound off"}
+    >
+      {on ? "🔊" : "🔇"}
+    </button>
+  );
 }
 
 /** Seconds since the chase entered its current phase, ticking while the player waits. */
@@ -260,6 +304,7 @@ function Game({ account }: { account: Account }) {
 
   const go = (dir: Dir) => {
     if (!myTurn || !m) return;
+    sfx("step");
     if (dashing) {
       if (planned === undefined) {
         setPlanned(quarryStep(HEATH, at!, dir, m.houndCells));
@@ -315,11 +360,58 @@ function Game({ account }: { account: Account }) {
       })
     : undefined;
   const { safe, stamp, clearStamp } = useMoments(m);
+  // the house's plan, until the chain shows its turn: the hounds move on screen as soon as it decides
+  const pv = view.preview;
+  const ahead =
+    m &&
+    pv &&
+    pv.id === m.id &&
+    (m.round < pv.round || (m.round === pv.round && (m.phase === Phase.QuarryTurn || m.phase === Phase.HoundTurn)));
+  const hounds = ahead ? pv.cells : m?.houndCells;
+  useHoundSounds(hounds, sniff && `${lastRound!.round}:${sniff.hound}`);
   const waiting = line?.tone === "wait";
   const waited = useWaited(`${m?.id}-${m?.round}-${waiting}`, waiting);
 
+  /** The move buttons: beside the board on a wide screen, in a thumb bar under it on a phone. */
+  const controls = (where: "desk" | "phone") =>
+    m && (
+      <div className={`controls ${where}`}>
+        <div className="pad">
+          <span />
+          <button onClick={() => go(Dir.N)} disabled={!myTurn} aria-label="North">
+            N
+          </button>
+          <span />
+          <button onClick={() => go(Dir.W)} disabled={!myTurn} aria-label="West">
+            W
+          </button>
+          <button onClick={() => go(Dir.HOLD)} disabled={!myTurn || dashing} className="hold">
+            Hold
+          </button>
+          <button onClick={() => go(Dir.E)} disabled={!myTurn} aria-label="East">
+            E
+          </button>
+          <span />
+          <button onClick={() => go(Dir.S)} disabled={!myTurn} aria-label="South">
+            S
+          </button>
+          <span />
+        </div>
+        <button
+          className={`dash ${dashing ? "on" : ""}`}
+          disabled={!myTurn || m.dashesLeft === 0}
+          onClick={() => {
+            setDashing(!dashing);
+            setPlanned(undefined);
+          }}
+        >
+          {dashing ? "Cancel dash" : `Dash · ${m.dashesLeft} left`}
+        </button>
+      </div>
+    );
+
   return (
-    <main className="play">
+    <main className={`play${m ? " in-match" : ""}`}>
       {view.matchId === undefined || !m ? (
         view.matchId !== undefined ? (
           <section className="intro">
@@ -345,7 +437,10 @@ function Game({ account }: { account: Account }) {
           <section className="board-col">
             <div className="board-head">
               <h1>{ended ? "Chase over" : `Round ${m.round} of ${HEATH.rounds}`}</h1>
-              <ViewToggle />
+              <span className="head-tools">
+                <SoundToggle />
+                <ViewToggle />
+              </span>
             </div>
             {line && <Coach line={line} waited={waited} />}
             <div className={`board stage ${waiting && !ended ? "prowl" : ""}`}>
@@ -363,7 +458,7 @@ function Game({ account }: { account: Account }) {
               <BoardView
                 prowl={waiting && !ended}
                 map={HEATH}
-                hounds={m.houndCells}
+                hounds={hounds}
                 route={view.route}
                 possible={ended ? undefined : trail?.possible}
                 sniff={ended ? undefined : sniff}
@@ -386,6 +481,7 @@ function Game({ account }: { account: Account }) {
                 </span>
               </div>
             </div>
+            {!ended && controls("phone")}
           </section>
           <aside>
             <h2>Rounds · your square is shown after the starred ones</h2>
@@ -406,37 +502,7 @@ function Game({ account }: { account: Account }) {
             {!ended && (
               <>
                 <h2>Your move</h2>
-                <div className="pad">
-                  <span />
-                  <button onClick={() => go(Dir.N)} disabled={!myTurn} aria-label="North">
-                    N
-                  </button>
-                  <span />
-                  <button onClick={() => go(Dir.W)} disabled={!myTurn} aria-label="West">
-                    W
-                  </button>
-                  <button onClick={() => go(Dir.HOLD)} disabled={!myTurn || dashing} className="hold">
-                    Hold
-                  </button>
-                  <button onClick={() => go(Dir.E)} disabled={!myTurn} aria-label="East">
-                    E
-                  </button>
-                  <span />
-                  <button onClick={() => go(Dir.S)} disabled={!myTurn} aria-label="South">
-                    S
-                  </button>
-                  <span />
-                </div>
-                <button
-                  className={`dash ${dashing ? "on" : ""}`}
-                  disabled={!myTurn || m.dashesLeft === 0}
-                  onClick={() => {
-                    setDashing(!dashing);
-                    setPlanned(undefined);
-                  }}
-                >
-                  {dashing ? "Cancel dash" : `Dash · ${m.dashesLeft} left`}
-                </button>
+                {controls("desk")}
                 <p className="fine">
                   Arrow keys or WASD move, space holds. A blocked step keeps you in place, and nobody can tell.
                 </p>
@@ -473,7 +539,7 @@ function Game({ account }: { account: Account }) {
                 <div key={h.name} className="hound-card">
                   <HoundBadge i={i} size={34} />
                   <div>
-                    <strong>{houndName(i, true)}</strong> at {label(m.houndCells[i])}
+                    <strong>{houndName(i, true)}</strong> at {label(hounds![i])}
                     <div className="fine">{h.habit}</div>
                   </div>
                 </div>

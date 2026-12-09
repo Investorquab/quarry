@@ -70,6 +70,7 @@ async function main() {
         (e) => console.log(`[house] match ${id}: early turn failed: ${(e as Error).message?.slice(0, 200)}`),
       );
     },
+    preview: (id) => houseBot.previews.get(id),
     health: async () => ({
       // the house loop ticks every second or two; a minute without one means it is stuck
       ok: Date.now() - houseBot.lastTick < 60_000,

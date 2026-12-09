@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { BrowserProvider, toQuantity, type Eip1193Provider, type Signer } from "ethers";
-import { guestWallet } from "./chain";
+import { guestWallet, importGuestKey } from "./chain";
 import { NET } from "./env";
 
 /** Who is playing: the guest key made in this browser, or the player's own wallet. */
@@ -93,6 +93,13 @@ export async function connectWallet(): Promise<void> {
   localStorage.setItem(CHOICE_KEY, "wallet");
   watch();
   set(a);
+}
+
+/** Switch this browser to the guest profile from another device (see importGuestKey). */
+export function applyProfileCode(code: string): void {
+  importGuestKey(code);
+  localStorage.removeItem(CHOICE_KEY);
+  set(guest());
 }
 
 export function switchToGuest(): void {

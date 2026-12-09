@@ -8,7 +8,7 @@ import { Landing } from "./pages/Landing";
 import { Hunt } from "./pages/Hunt";
 import { Leaders } from "./pages/Leaders";
 import { exportGuestKey, getFhe, provider } from "./lib/chain";
-import { connectWallet, hasWallet, switchToGuest, useAccount } from "./lib/account";
+import { applyProfileCode, connectWallet, hasWallet, switchToGuest, useAccount } from "./lib/account";
 import { friendly } from "./lib/errors";
 import { NET } from "./lib/env";
 
@@ -26,6 +26,8 @@ function AccountChip() {
   const [bal, setBal] = useState<string>();
   const [error, setError] = useState<string>();
   const [connecting, setConnecting] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [code, setCode] = useState("");
   const { address, kind } = account;
   useEffect(() => {
     setBal(undefined);
@@ -73,9 +75,51 @@ function AccountChip() {
         {kind === "guest" ? (
           <>
             <p className="fine">
-              This key lives only in this browser and holds free {NET.name} test ETH. Export it to keep your chases.
+              Your guest profile lives in this browser and holds free {NET.name} test ETH. To play as the same player on
+              another phone or computer, copy your profile code and paste it there. Keep it private: whoever has it
+              plays as you.
             </p>
-            <button onClick={() => navigator.clipboard?.writeText(exportGuestKey() ?? "")}>Copy guest key</button>
+            <button
+              onClick={() => {
+                void navigator.clipboard?.writeText(exportGuestKey() ?? "");
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              }}
+            >
+              {copied ? "Copied" : "Copy my profile code"}
+            </button>
+            <details className="code-in">
+              <summary>I have a profile code</summary>
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="Paste your profile code"
+                aria-label="Profile code"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button
+                disabled={!code.trim()}
+                onClick={() => {
+                  if (
+                    !confirm(
+                      "Switch this browser to that profile? Copy this browser's own code first if you want it back.",
+                    )
+                  )
+                    return;
+                  try {
+                    applyProfileCode(code);
+                    setCode("");
+                    setError(undefined);
+                    close();
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                Use this profile here
+              </button>
+            </details>
             <button onClick={connect} disabled={connecting}>
               {connecting ? "Waiting for your wallet…" : "Use my own wallet"}
             </button>
