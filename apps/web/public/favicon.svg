@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#fbfbf7"/><circle cx="14" cy="14" r="9" fill="none" stroke="#c2167f" stroke-width="3.5"/><path d="M20 20 L28 28" stroke="#c2167f" stroke-width="3.5" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#4fb0ff" stroke="#1b2340" stroke-width="4"/>
+  <path d="M12 30 L14 8 L28 20 Z M52 30 L50 8 L36 20 Z" fill="#ff8a2a" stroke="#1b2340" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M17 24 L17.5 15 L23 20 Z M47 24 L46.5 15 L41 20 Z" fill="#ffd6b0"/>
+  <path d="M32 56 C18 56 9 46 11 34 C13 24 22 18 32 18 C42 18 51 24 53 34 C55 46 46 56 32 56 Z" fill="#ff8a2a" stroke="#1b2340" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M18 40 C22 46 27 50 32 50 C37 50 42 46 46 40 C40 42 36 40 32 44 C28 40 24 42 18 40 Z" fill="#fff4e0"/>
+  <circle cx="24" cy="34" r="3.4" fill="#1b2340"/>
+  <circle cx="40" cy="34" r="3.4" fill="#1b2340"/>
+  <circle cx="25" cy="33" r="1.1" fill="#fff"/>
+  <circle cx="41" cy="33" r="1.1" fill="#fff"/>
+  <ellipse cx="32" cy="45" rx="3.6" ry="2.6" fill="#1b2340"/>
+</svg>

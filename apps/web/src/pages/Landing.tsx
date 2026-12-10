@@ -3,8 +3,9 @@ import { Link, useLocation } from "react-router-dom";
 import { HEATH, HOUNDS } from "@quarry/core";
 import { Outcome, quarryContract, readHistory, readMatch, type MatchHistory } from "@quarry/client";
 import type { Contract } from "ethers";
-import { Board } from "../components/Board";
-import { BoardView } from "../components/BoardView";
+import { IsoBoard, type BoardProps } from "../components/IsoBoard";
+import { GameLogo } from "../components/GameLogo";
+import { PieceIcon } from "../components/Pieces";
 import { FindQuarry } from "../components/FindQuarry";
 import { TxLink } from "../components/TxLink";
 import { fetchChases, fetchStats, type Stats } from "../lib/api";
@@ -71,7 +72,7 @@ function HeroReplay() {
   const hounds = h?.rounds[round - 1]?.houndsBefore ?? START;
   return (
     <figure className="hero-board">
-      <BoardView
+      <IsoBoard
         sway
         map={HEATH}
         hounds={hounds}
@@ -136,7 +137,7 @@ function ProofStrip() {
   );
 }
 
-const STEPS: { title: string; text: string; board: Parameters<typeof Board>[0] }[] = [
+const STEPS: { title: string; text: string; board: BoardProps }[] = [
   {
     title: "1. You move in secret",
     text: "Your move is encrypted in your browser. The contract checks it without seeing it: walls and hounds block you.",
@@ -232,17 +233,21 @@ export function Landing() {
   return (
     <main className="landing">
       <section className="hero">
-        <div>
-          <h1>Hide on the map. Prove you were never cheated.</h1>
+        <div className="hero-copy">
+          <h1>
+            <GameLogo variant="full" className="hero-logo" />
+          </h1>
           <p className="lede">
-            A chase game on {NET.name} where your position is encrypted. The hounds, the chain and we can&apos;t see
-            you. Every move is checked in secret, and your whole route is proven when the chase ends.
+            Slip past the Royal Hunt for {HEATH.rounds} rounds. Your square is encrypted on {NET.name}, so the hounds
+            hunt blind, and when the chase ends the contract proves every step you took was fair.
           </p>
           <div className="cta">
-            <Link className="primary" to="/play">
+            <Link className="primary big" to="/play">
               Play now
             </Link>
-            <a href="#fair">How it&apos;s fair</a>
+            <a className="secondary" href="#how">
+              How it plays
+            </a>
           </div>
           <p className="fine">No wallet needed. A guest key is made in this browser and given free test gas.</p>
         </div>
@@ -257,7 +262,7 @@ export function Landing() {
           {STEPS.map((s) => (
             <div key={s.title}>
               <div className="mini">
-                <Board {...s.board} />
+                <IsoBoard island="short" {...s.board} />
               </div>
               <h3>{s.title}</h3>
               <p>{s.text}</p>
@@ -288,7 +293,7 @@ export function Landing() {
         <div className="court">
           {HOUNDS.map((h, i) => (
             <div key={h.name} className="court-card">
-              <HoundBadge i={i} size={72} />
+              <HoundBadge i={i} size={84} />
               <h3>{houndName(i, true)}</h3>
               <p>{h.habit}</p>
             </div>
@@ -457,13 +462,19 @@ export function Landing() {
         </ul>
       </section>
 
-      <section className="final-cta">
+      <aside className="final-cta">
+        <div className="cast" aria-hidden="true">
+          <PieceIcon kind="baron" size={112} />
+          <PieceIcon kind="duchess" size={112} />
+          <PieceIcon kind="fox" size={150} className="cast-fox" />
+          <PieceIcon kind="warden" size={112} />
+        </div>
         <h2>Ready to hide?</h2>
-        <Link className="primary" to="/play">
+        <Link className="primary big" to="/play">
           Play now
         </Link>
         <p className="fine">No wallet, no sign-up. A chase takes a few minutes.</p>
-      </section>
+      </aside>
     </main>
   );
 }

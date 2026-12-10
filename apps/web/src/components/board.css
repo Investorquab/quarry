@@ -1,0 +1,586 @@
+/* The island board. Colours come from the theme: day by default, night under [data-theme="night"]. */
+.isoboard {
+  --ib-ink: #2a1a0c;
+  --ib-turf: #3f8a2e;
+  --ib-lip: #3f9a2a;
+  --ib-scallop: #5fbf3a;
+  --ib-w0: #a6e57a;
+  --ib-w0b: #94db6a;
+  --ib-w1: #7cc456;
+  --ib-w2: #5e9e3c;
+  --ib-g0: #6cc24e;
+  --ib-g1: #4a9a34;
+  --ib-g2: #3a7c28;
+  --ib-y0: #ffe27a;
+  --ib-y1: #d8b03a;
+  --ib-y2: #a8852a;
+  --ib-s0: #c2b8a8;
+  --ib-s1: #968c7c;
+  --ib-s2: #7a7062;
+  --ib-rock0: #ece7dc;
+  --ib-rock1: #b4ac9c;
+  --ib-rock2: #8a8272;
+  --ib-moss: #5fbf3a;
+  --ib-tree1: #2f8a32;
+  --ib-tree2: #52b848;
+  --ib-tree3: #7fdc66;
+  --ib-trunk: #7a4a22;
+  --ib-gorse: #3f9a3a;
+  --ib-flower1: #ffd23f;
+  --ib-flower2: #fff3a0;
+  --ib-posy: #ff7aa8;
+  --ib-cliff-a: #9a7752;
+  --ib-cliff-b: #5e4330;
+  --ib-cliffr-a: #7a5a3e;
+  --ib-cliffr-b: #3e2a1e;
+  --ib-strata: #b8946a;
+  --ib-root: #4e7a2a;
+  --ib-water: #7fd8ff;
+  --ib-foam: #f0fbff;
+  --ib-mist: rgba(255, 255, 255, 0.85);
+  --ib-scent: #ff6aa8;
+  --ib-target: #fff07a;
+  --ib-course: #ff4f8e;
+  --ib-lamp: 0;
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-theme="night"] .isoboard {
+  --ib-ink: #0e0a18;
+  --ib-turf: #1c3a2e;
+  --ib-lip: #1e4e34;
+  --ib-scallop: #2e6a48;
+  --ib-w0: #3f7a5a;
+  --ib-w0b: #38704f;
+  --ib-w1: #2c5a42;
+  --ib-w2: #214632;
+  --ib-g0: #2a6a48;
+  --ib-g1: #1c4e34;
+  --ib-g2: #163e2a;
+  --ib-y0: #a89a4a;
+  --ib-y1: #7a6e30;
+  --ib-y2: #5e5424;
+  --ib-s0: #5a6478;
+  --ib-s1: #434c5e;
+  --ib-s2: #353c4c;
+  --ib-rock0: #9aa6c0;
+  --ib-rock1: #66728c;
+  --ib-rock2: #4a5470;
+  --ib-moss: #2e6a48;
+  --ib-tree1: #1c5a3a;
+  --ib-tree2: #2a7a4a;
+  --ib-tree3: #44a066;
+  --ib-trunk: #3e2a1a;
+  --ib-gorse: #1e5a38;
+  --ib-flower1: #ffd86b;
+  --ib-flower2: #fff3a0;
+  --ib-posy: #ff8ac0;
+  --ib-cliff-a: #54476a;
+  --ib-cliff-b: #241c34;
+  --ib-cliffr-a: #3e3352;
+  --ib-cliffr-b: #160f22;
+  --ib-strata: #6a5a86;
+  --ib-root: #2a5a3a;
+  --ib-water: #5ab8e8;
+  --ib-foam: #cdeeff;
+  --ib-mist: rgba(40, 70, 110, 0.75);
+  --ib-target: #ffe27a;
+  --ib-lamp: 1;
+}
+
+.isoboard .island {
+  stroke: var(--ib-ink);
+  stroke-linejoin: round;
+}
+.isoboard.sway .island {
+  animation: ib-float 7s ease-in-out infinite;
+}
+@keyframes ib-float {
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+/* cliff */
+.isoboard .cliff path {
+  stroke-width: 3.5;
+}
+.isoboard .cl-a {
+  stop-color: var(--ib-cliff-a);
+}
+.isoboard .cl-b {
+  stop-color: var(--ib-cliff-b);
+}
+.isoboard .cr-a {
+  stop-color: var(--ib-cliffr-a);
+}
+.isoboard .cr-b {
+  stop-color: var(--ib-cliffr-b);
+}
+.isoboard .cliff-tip {
+  fill: var(--ib-cliffr-b);
+}
+.isoboard .cliff .strata {
+  fill: none;
+  stroke: var(--ib-strata);
+  stroke-width: 3;
+  opacity: 0.6;
+}
+.isoboard .cliff .cliff-rock {
+  fill: var(--ib-strata);
+  stroke-width: 2.5;
+  opacity: 0.9;
+}
+.isoboard .cliff .root {
+  fill: none;
+  stroke: var(--ib-root);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.isoboard .cliff .ao {
+  stroke: none;
+}
+.isoboard .mist-a {
+  stop-color: var(--ib-mist);
+}
+.isoboard .mist-b {
+  stop-color: var(--ib-mist);
+  stop-opacity: 0;
+}
+.isoboard .mist ellipse {
+  stroke: none;
+}
+
+/* waterfall */
+.isoboard .water {
+  fill: var(--ib-water);
+  stroke-width: 3;
+}
+.isoboard .stream {
+  stroke: var(--ib-foam);
+  stroke-width: 2.6;
+  stroke-dasharray: 26 18;
+  opacity: 0.85;
+  animation: ib-fall 0.9s linear infinite;
+}
+@keyframes ib-fall {
+  to {
+    stroke-dashoffset: -44;
+  }
+}
+.isoboard .splash {
+  fill: var(--ib-foam);
+  stroke: none;
+  opacity: 0.8;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ib-splash 1.6s ease-in-out infinite;
+}
+@keyframes ib-splash {
+  50% {
+    transform: scale(1.12, 0.9);
+    opacity: 0.6;
+  }
+}
+
+/* turf */
+.isoboard .slab path {
+  stroke-width: 3.5;
+}
+.isoboard .turf {
+  fill: var(--ib-turf);
+}
+.isoboard .lip {
+  fill: var(--ib-lip);
+}
+.isoboard .scallop {
+  fill: var(--ib-scallop);
+  stroke-width: 2.4;
+}
+
+/* tiles */
+.isoboard .tile path {
+  stroke-width: 2.5;
+}
+.isoboard .t-w .top {
+  fill: var(--ib-w0);
+}
+.isoboard .t-w.alt .top {
+  fill: var(--ib-w0b);
+}
+.isoboard .t-w .l {
+  fill: var(--ib-w1);
+}
+.isoboard .t-w .r {
+  fill: var(--ib-w2);
+}
+.isoboard .t-g .top {
+  fill: var(--ib-g0);
+}
+.isoboard .t-g .l {
+  fill: var(--ib-g1);
+}
+.isoboard .t-g .r {
+  fill: var(--ib-g2);
+}
+.isoboard .t-y .top {
+  fill: var(--ib-y0);
+}
+.isoboard .t-y .l {
+  fill: var(--ib-y1);
+}
+.isoboard .t-y .r {
+  fill: var(--ib-y2);
+}
+.isoboard .t-wall .top {
+  fill: var(--ib-s0);
+}
+.isoboard .t-wall .l {
+  fill: var(--ib-s1);
+}
+.isoboard .t-wall .r {
+  fill: var(--ib-s2);
+}
+.isoboard .sheen {
+  stroke: none;
+}
+.isoboard .bevel {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  opacity: 0.22;
+}
+.isoboard .tuft {
+  fill: none;
+  stroke: var(--ib-w2);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.isoboard .posy circle {
+  fill: var(--ib-posy);
+  stroke-width: 1.4;
+}
+
+/* standing things */
+.isoboard .shade {
+  fill: rgba(0, 0, 0, 0.26);
+  stroke: none;
+}
+.isoboard .boulder path {
+  stroke-width: 2.4;
+}
+.isoboard .boulder .b1 {
+  fill: var(--ib-rock1);
+}
+.isoboard .boulder .b2 {
+  fill: var(--ib-rock2);
+  stroke: none;
+}
+.isoboard .boulder .b0 {
+  fill: none;
+  stroke: var(--ib-rock0);
+  stroke-linecap: round;
+}
+.isoboard .boulder .moss {
+  fill: var(--ib-moss);
+  stroke-width: 1.6;
+}
+.isoboard .tree > * {
+  stroke-width: 2.4;
+}
+.isoboard .tree .trunk {
+  fill: var(--ib-trunk);
+}
+.isoboard .tree .c1 {
+  fill: var(--ib-tree1);
+}
+.isoboard .tree .c2 {
+  fill: var(--ib-tree2);
+}
+.isoboard .tree .c3 {
+  fill: var(--ib-tree3);
+  stroke: none;
+}
+.isoboard .gorse > * {
+  stroke-width: 2;
+}
+.isoboard .gorse .bush {
+  fill: var(--ib-gorse);
+}
+.isoboard .gorse .f1 {
+  fill: var(--ib-flower1);
+  stroke-width: 1.4;
+}
+.isoboard .gorse .f2 {
+  fill: var(--ib-flower2);
+  stroke-width: 1.4;
+}
+
+/* flags: the hounds' colours and yours */
+.isoboard .flag > * {
+  stroke-width: 3;
+}
+.isoboard .flag .pole {
+  fill: var(--ib-trunk);
+}
+.isoboard .flag .knob {
+  fill: #ffd23f;
+}
+.isoboard .fl0 .cloth path:first-child {
+  fill: #d6283f;
+}
+.isoboard .fl1 .cloth path:first-child {
+  fill: #7b45d9;
+}
+.isoboard .fl2 .cloth path:first-child {
+  fill: #22a06e;
+}
+.isoboard .fl3 .cloth path:first-child {
+  fill: #ff8a1f;
+}
+.isoboard .flag .cloth {
+  transform-origin: 4px -75px;
+  animation: ib-wave 2.6s ease-in-out infinite;
+}
+.isoboard .fl1 .cloth {
+  animation-delay: -0.7s;
+}
+.isoboard .fl2 .cloth {
+  animation-delay: -1.3s;
+}
+.isoboard .fl3 .cloth {
+  animation-delay: -1.9s;
+}
+@keyframes ib-wave {
+  50% {
+    transform: skewY(5deg) scaleX(0.93);
+  }
+}
+.isoboard .flag .sheen {
+  fill: #fff;
+  stroke: none;
+  opacity: 0.25;
+}
+.isoboard .flag .lamp,
+.isoboard .flag .lamp-glow {
+  opacity: var(--ib-lamp);
+}
+.isoboard .flag .lamp {
+  fill: #ffe27a;
+}
+.isoboard .flag .lamp-glow circle {
+  fill: #ffd86b;
+  stroke: none;
+  opacity: 0.22;
+}
+
+/* marks on the ground */
+.isoboard .marks * {
+  stroke-linejoin: round;
+}
+.isoboard .scent-a {
+  fill: var(--ib-scent);
+  opacity: 0.22;
+}
+.isoboard .scent-b {
+  fill: var(--ib-scent);
+  opacity: 0.6;
+}
+.isoboard .scent {
+  stroke: none;
+  opacity: 0.85;
+}
+.isoboard .sniff {
+  fill: #5ec4f2;
+  fill-opacity: 0.18;
+  stroke: #5ec4f2;
+  stroke-width: 4;
+  stroke-dasharray: 12 8;
+  animation: ib-sniff 1.2s ease-out;
+}
+.isoboard .sniff.near {
+  fill: #ff4f4f;
+  stroke: #ff4f4f;
+}
+.isoboard .sniff.far {
+  fill: #c8d2dc;
+  stroke: #c8d2dc;
+  fill-opacity: 0.12;
+}
+@keyframes ib-sniff {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 60;
+  }
+}
+.isoboard .cover path {
+  fill: #ff8a1f;
+  fill-opacity: 0.35;
+  stroke: #ff8a1f;
+  stroke-width: 3;
+}
+.isoboard .target {
+  fill: var(--ib-target);
+  fill-opacity: 0.55;
+  stroke: var(--ib-ink);
+  stroke-width: 2.5;
+  animation: ib-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ib-pulse {
+  50% {
+    fill-opacity: 0.85;
+  }
+}
+.isoboard .course polyline {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.isoboard .course .under {
+  stroke: var(--ib-ink);
+  stroke-width: 12;
+}
+.isoboard .course .over {
+  stroke: var(--ib-course);
+  stroke-width: 6.5;
+}
+.isoboard .den ellipse {
+  fill: #6a3a1a;
+  stroke-width: 3;
+}
+.isoboard .den path {
+  fill: #2a1408;
+  stroke: none;
+}
+.isoboard .control ellipse {
+  fill: var(--ib-course);
+  stroke-width: 2.5;
+}
+.isoboard .control.checked ellipse {
+  fill: #2fbf71;
+}
+.isoboard .control.last ellipse {
+  fill: #fff;
+}
+.isoboard .control text {
+  font:
+    400 14px "Luckiest Guy",
+    system-ui,
+    sans-serif;
+  fill: #fff;
+  stroke: var(--ib-ink);
+  stroke-width: 3;
+  paint-order: stroke;
+  text-anchor: middle;
+}
+.isoboard .control.last text {
+  fill: var(--ib-course);
+}
+.isoboard .planned {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 4;
+  stroke-dasharray: 8 6;
+}
+
+/* pieces */
+.isoboard .piece .bob {
+  animation: ib-bob 3s ease-in-out infinite;
+}
+@keyframes ib-bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.isoboard.prowl .hound .bob,
+.isoboard .hound.sniffing .bob {
+  animation: ib-prowl 0.9s ease-in-out infinite;
+}
+@keyframes ib-prowl {
+  25% {
+    transform: rotate(-4deg) translateY(-2px);
+  }
+  75% {
+    transform: rotate(4deg) translateY(-2px);
+  }
+}
+.isoboard .pc-lamp {
+  animation: ib-lamp 2.2s ease-in-out infinite;
+}
+@keyframes ib-lamp {
+  50% {
+    opacity: 0.55;
+  }
+}
+.isoboard .you-tag rect {
+  fill: #ff8a1f;
+  stroke: var(--ib-ink);
+  stroke-width: 3;
+}
+.isoboard .you-tag text {
+  font:
+    400 17px "Luckiest Guy",
+    system-ui,
+    sans-serif;
+  letter-spacing: 1px;
+  fill: #fff;
+  stroke: var(--ib-ink);
+  stroke-width: 3;
+  paint-order: stroke;
+  text-anchor: middle;
+}
+
+/* hit areas */
+.isoboard .hit {
+  fill: transparent;
+  stroke: none;
+  cursor: pointer;
+  outline: none;
+}
+.isoboard .hit:hover,
+.isoboard .hit:focus-visible {
+  fill: rgba(255, 255, 255, 0.35);
+  stroke: #fff;
+  stroke-width: 4;
+}
+
+/* fireflies, at night only */
+.isoboard .fireflies {
+  display: none;
+}
+[data-theme="night"] .isoboard .fireflies {
+  display: inline;
+}
+.isoboard .fireflies circle {
+  animation: ib-fly 6s ease-in-out infinite;
+}
+@keyframes ib-fly {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  40% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0.8;
+    transform: translate(14px, -18px);
+  }
+}
+
+.isoboard.short {
+  -webkit-mask-image: linear-gradient(180deg, #000 86%, transparent);
+  mask-image: linear-gradient(180deg, #000 86%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .isoboard *,
+  .isoboard.sway .island {
+    animation: none !important;
+  }
+}

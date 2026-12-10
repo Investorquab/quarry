@@ -6,8 +6,9 @@ import { NO_SNIFF, Outcome, Phase, txUrl, type MatchHistory, type MatchState } f
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
 import { connectWallet, hasWallet, useAccount, type Account } from "../lib/account";
-import { play as sfx, setSound, useSoundOn } from "../lib/sound";
-import { BoardView, ViewToggle } from "../components/BoardView";
+import { play as sfx } from "../lib/sound";
+import { IsoBoard } from "../components/IsoBoard";
+import { SoundToggle } from "../components/Toggles";
 import { useChase } from "../game/useChase";
 import { aheadOf } from "../game/ahead";
 import { houseAddress } from "../lib/chain";
@@ -16,6 +17,7 @@ import { coach, type CoachLine } from "../game/coach";
 import { NET } from "../lib/env";
 import { HoundBadge, houndName } from "../components/Hound";
 import { PackPanel } from "../components/PackPanel";
+import { PieceIcon } from "../components/Pieces";
 import { usePackOfMatch } from "../lib/pack";
 import { useChallengeCount } from "./Profile";
 
@@ -96,7 +98,7 @@ function Rules({
       </div>
       <aside className="intro-side">
         <div className="intro-board">
-          <BoardView sway map={HEATH} hounds={[...HEATH.houndStarts]} you={INTRO_DEN} />
+          <IsoBoard sway map={HEATH} hounds={[...HEATH.houndStarts]} you={INTRO_DEN} />
         </div>
         <QuickLinks address={account.address} />
       </aside>
@@ -107,30 +109,41 @@ function Rules({
 /** A free square a few steps from the hounds, to show the player's piece on the start screen. */
 const INTRO_DEN = [42, 49, 41, 18, 13].find((c) => !isWall(HEATH, c) && !HEATH.houndStarts.includes(c)) ?? 0;
 
-/** Big tiles for the places a returning player goes: their profile, challenges, packs, the board. */
+/** Big tiles for the places a returning player goes: their profile (with challenges), packs, the board. */
 function QuickLinks({ address }: { address: string }) {
   const count = useChallengeCount(address);
   return (
     <nav className="quick" aria-label="More to do">
-      <Link to={`/player/${address}`} className="quick-tile">
-        <span className="qt-kicker">You</span>
-        <strong>My profile</strong>
-        <span>Name, record and every chase you ran</span>
-      </Link>
-      <Link to={`/player/${address}#challenges`} className="quick-tile qt-gold">
-        <span className="qt-kicker">Challenges</span>
-        <strong>{count ? `${count.got} of ${count.of} done` : "Challenges"}</strong>
-        <span>Goals to chase, from first escape to pack wins</span>
+      <Link to={`/player/${address}`} className="quick-tile qt-gold">
+        <PieceIcon kind="fox" size={64} />
+        <span>
+          <strong>My profile</strong>
+          <span>{count ? `${count.got} of ${count.of} challenges done` : "Your record and challenges"}</span>
+        </span>
       </Link>
       <Link to="/pack" className="quick-tile">
-        <span className="qt-kicker">Together</span>
-        <strong>Hunt as a pack</strong>
-        <span>Up to four players, one set of hounds</span>
+        <span className="qt-trio" aria-hidden="true">
+          <PieceIcon kind="baron" size={50} />
+          <PieceIcon kind="fox" size={50} />
+        </span>
+        <span>
+          <strong>Hunt as a pack</strong>
+          <span>Up to four players, one set of hounds</span>
+        </span>
+      </Link>
+      <Link to="/hunt" className="quick-tile">
+        <PieceIcon kind="duchess" size={64} />
+        <span>
+          <strong>Challenge a friend</strong>
+          <span>You play the hounds, they hide</span>
+        </span>
       </Link>
       <Link to="/leaders" className="quick-tile">
-        <span className="qt-kicker">Board</span>
-        <strong>Leaderboard</strong>
-        <span>Who escapes the most</span>
+        <PieceIcon kind="warden" size={64} />
+        <span>
+          <strong>Leaderboard</strong>
+          <span>Who escapes the most</span>
+        </span>
       </Link>
     </nav>
   );
@@ -200,20 +213,6 @@ function useHoundSounds(hounds: number[] | undefined, sniffKey: string | undefin
     if (sniffKey && sniffKey !== lastSniff.current) sfx("sniff");
     lastSniff.current = sniffKey;
   }, [sniffKey]);
-}
-
-function SoundToggle() {
-  const on = useSoundOn();
-  return (
-    <button
-      className="sound-toggle"
-      onClick={() => setSound(!on)}
-      aria-pressed={on}
-      title={on ? "Sound on" : "Sound off"}
-    >
-      {on ? "🔊" : "🔇"}
-    </button>
-  );
 }
 
 /** Seconds since the chase entered its current phase, ticking while the player waits. */
@@ -305,6 +304,15 @@ function Record({ history, stepRounds }: { history: MatchHistory; stepRounds: nu
         );
       })}
     </div>
+  );
+}
+
+/** An arrow pointing up its button; the pad is turned to line up with the board's diagonals. */
+function Arrow() {
+  return (
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+      <path d="M12,3 L21,13 H15 V21 H9 V13 H3 Z" />
+    </svg>
   );
 }
 
@@ -527,34 +535,34 @@ function Game({ account }: { account: Account }) {
       <div className={`controls ${where}`}>
         <div className="pad">
           <span />
-          <button onClick={() => go(Dir.N)} disabled={!canMove} aria-label="North">
-            N
+          <button onClick={() => go(Dir.N)} disabled={!canMove} aria-label="North" className="arrow n">
+            <Arrow />
           </button>
           <span />
-          <button onClick={() => go(Dir.W)} disabled={!canMove} aria-label="West">
-            W
+          <button onClick={() => go(Dir.W)} disabled={!canMove} aria-label="West" className="arrow w">
+            <Arrow />
           </button>
           <button onClick={() => go(Dir.HOLD)} disabled={!canMove || dashing} className="hold">
-            Hold
+            <span>Hold</span>
           </button>
-          <button onClick={() => go(Dir.E)} disabled={!canMove} aria-label="East">
-            E
+          <button onClick={() => go(Dir.E)} disabled={!canMove} aria-label="East" className="arrow e">
+            <Arrow />
           </button>
           <span />
-          <button onClick={() => go(Dir.S)} disabled={!canMove} aria-label="South">
-            S
+          <button onClick={() => go(Dir.S)} disabled={!canMove} aria-label="South" className="arrow s">
+            <Arrow />
           </button>
           <span />
         </div>
         <button
-          className={`dash ${dashing ? "on" : ""}`}
+          className={`btn dash ${dashing ? "on" : ""}`}
           disabled={!canMove || dashesLeft === 0}
           onClick={() => {
             setDashing(!dashing);
             setPlanned(undefined);
           }}
         >
-          {dashing ? "Cancel dash" : `Dash · ${dashesLeft} left`}
+          {dashing ? "Cancel dash" : `Dash (${dashesLeft} left)`}
         </button>
       </div>
     );
@@ -583,19 +591,39 @@ function Game({ account }: { account: Account }) {
         )
       ) : (
         <>
-          <section className="board-col">
-            <div className="board-head">
-              <h1>{ended ? "Chase over" : `Round ${shown!.round} of ${HEATH.rounds}`}</h1>
-              <span className="head-tools">
-                <SoundToggle />
-                <ViewToggle />
-              </span>
+          <div className="match-head">
+            <h1 className="round-plaque">{ended ? "Chase over" : `Round ${shown!.round} of ${HEATH.rounds}`}</h1>
+            <div className="rounds" role="list" aria-label="Rounds">
+              {Array.from({ length: HEATH.rounds }, (_, i) => i + 1).map((r) => (
+                <div
+                  key={r}
+                  role="listitem"
+                  title={HEATH.coverRounds.includes(r) ? `Round ${r}: your square is shown after it` : `Round ${r}`}
+                  className={[
+                    r < shown!.round || (ended && r <= m.round) ? "done" : "",
+                    r === shown!.round && !ended ? "now" : "",
+                    HEATH.coverRounds.includes(r) ? "cv" : "",
+                  ].join(" ")}
+                >
+                  {r}
+                </div>
+              ))}
             </div>
-            {line && <Coach line={line} waited={waited} />}
+            <span className="head-tools">
+              <SoundToggle />
+            </span>
+          </div>
+          {line && (
+            <div className="coach-slot">
+              <Coach line={line} waited={waited} />
+            </div>
+          )}
+          <section className="board-col">
             <div className={`board stage ${waiting && !ended ? "prowl" : ""}`}>
               {safe !== undefined && (
                 <div className="flash safe" aria-hidden="true">
-                  Safe! Round {safe} survived
+                  <span>Safe!</span>
+                  <small>Round {safe} survived</small>
                 </div>
               )}
               {stamp && (
@@ -604,7 +632,8 @@ function Game({ account }: { account: Account }) {
                   <small>{stamp === "caught" ? "A hound landed on you." : "The hounds never found you."}</small>
                 </button>
               )}
-              <BoardView
+              <IsoBoard
+                island="short"
                 prowl={waiting && !ended}
                 map={HEATH}
                 hounds={hounds}
@@ -618,47 +647,37 @@ function Game({ account }: { account: Account }) {
                 checked={history?.route?.legal}
                 onCell={(c) => turnFrom !== undefined && go(dirTo(planned ?? turnFrom, c))}
               />
-              <div className="legend">
-                <span>
-                  <i className="lg-course" /> your route, only you can see it
-                </span>
-                <span>
-                  <i className="lg-scent" /> where the hounds think you could be
-                </span>
-                <span>
-                  <i className="lg-wall" /> cliffs
-                </span>
-              </div>
+            </div>
+            <div className="legend">
+              <span>
+                <i className="lg-course" /> your route (only you see it)
+              </span>
+              <span>
+                <i className="lg-scent" /> where the hounds think you could be
+              </span>
+              <span>
+                <i className="lg-wall" /> boulders block everyone
+              </span>
             </div>
             {!ended && controls("phone")}
           </section>
-          <aside>
-            <h2>Rounds · your square is shown after the starred ones</h2>
-            <div className="rounds">
-              {Array.from({ length: HEATH.rounds }, (_, i) => i + 1).map((r) => (
-                <div
-                  key={r}
-                  className={[
-                    r < shown!.round || (ended && r <= m.round) ? "done" : "",
-                    r === shown!.round && !ended ? "now" : "",
-                    HEATH.coverRounds.includes(r) ? "cv" : "",
-                  ].join(" ")}
-                >
-                  {r}
-                </div>
-              ))}
-            </div>
+          <aside className="side-right">
             {!ended && (
-              <>
+              <div className="panel move-panel">
                 <h2>Your move</h2>
                 {controls("desk")}
-                <p className="fine">
-                  Arrow keys or WASD move, space holds. A blocked step keeps you in place, and nobody can tell.
-                </p>
-              </>
+                <p className="fine">Tap a glowing square, or use the arrow keys. Space holds.</p>
+              </div>
             )}
             {ended && (
-              <div className="end-actions">
+              <div className="panel end-actions">
+                <h2>
+                  {m.outcome === Outcome.Escaped
+                    ? "You got away"
+                    : m.outcome === Outcome.Caught
+                      ? "Caught"
+                      : "Chase over"}
+                </h2>
                 {history?.route ? (
                   <p className={history.route.legal ? "ok" : "bad"}>
                     {history.route.legal
@@ -668,39 +687,47 @@ function Game({ account }: { account: Account }) {
                 ) : (
                   <p className="fine">Publishing your route with its proof…</p>
                 )}
-                <button
-                  className="primary"
-                  onClick={() => {
-                    leave();
-                    // a rematch keeps the same hounds: the house, or the same friend
-                    void start(m.hounds.toLowerCase() === house?.toLowerCase() ? undefined : m.hounds);
-                  }}
-                >
-                  Play again
-                </button>{" "}
-                <Link to={`/chase/${m.id}`}>Replay this chase</Link>
+                <div className="btn-row">
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      leave();
+                      // a rematch keeps the same hounds: the house, or the same friend
+                      void start(m.hounds.toLowerCase() === house?.toLowerCase() ? undefined : m.hounds);
+                    }}
+                  >
+                    Play again
+                  </button>
+                  <Link className="secondary" to={`/chase/${m.id}`}>
+                    Replay
+                  </Link>
+                </div>
                 {history && <ShareResult m={m} history={history} />}
               </div>
             )}
-            {pack && packRows.length > 0 && <PackPanel pack={pack} rows={packRows} me={account.address} />}
-            <h2>The hounds</h2>
-            <div className="hounds">
-              {HOUNDS.map((h, i) => (
-                <div key={h.name} className="hound-card">
-                  <HoundBadge i={i} size={34} />
-                  <div>
-                    <strong>{houndName(i, true)}</strong> at {label(hounds![i])}
-                    <div className="fine">{h.habit}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
             {history && (
-              <details className="more">
+              <details className="panel more">
                 <summary>Public record: what everyone else can see</summary>
                 <Record history={history} stepRounds={view.stepRounds} />
               </details>
             )}
+          </aside>
+          <aside className="side-left">
+            {pack && packRows.length > 0 && <PackPanel pack={pack} rows={packRows} me={account.address} />}
+            <div className="panel hounds-panel">
+              <h2>The hounds</h2>
+              <div className="hounds">
+                {HOUNDS.map((h, i) => (
+                  <div key={h.name} className={`hound-card h${i}${sniff?.hound === i ? " sniffed" : ""}`}>
+                    <HoundBadge i={i} size={34} />
+                    <div>
+                      <strong>{houndName(i, true)}</strong> <span className="at">{label(hounds![i])}</span>
+                      <div className="fine">{h.habit}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </aside>
         </>
       )}

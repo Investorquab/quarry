@@ -9,6 +9,7 @@ import { useAccount } from "../lib/account";
 import { shortAddr } from "../lib/pack";
 import { NameField } from "../components/NameField";
 import { Table } from "./Chases";
+import { PieceIcon, type PieceKind } from "../components/Pieces";
 
 interface Data {
   info: PlayerInfo | null;
@@ -19,6 +20,8 @@ interface Data {
 
 interface Challenge {
   title: string;
+  /** The figurine on its medal: the fox for hiding, a hound for hunting, the Warden for packs. */
+  icon: PieceKind;
   how: string;
   /** Progress towards `goal`. */
   have: number;
@@ -39,20 +42,33 @@ export function challengesOf(d: Data): Challenge[] {
   const quick = catches.filter((c) => c.rounds <= 4).length;
   const packs = d.info?.packs ?? { played: 0, won: 0 };
   return [
-    { title: "First steps", how: "Finish a chase against the house hounds.", have: done.length, goal: 1 },
+    { title: "First steps", icon: "fox", how: "Finish a chase against the house hounds.", have: done.length, goal: 1 },
     {
       title: "Halfway there",
+      icon: "fox",
       how: `Last ${Math.ceil(HEATH.rounds / 2)} rounds in a chase, three times.`,
       have: deep,
       goal: 3,
     },
-    { title: "Got away", how: `Survive all ${HEATH.rounds} rounds against the house.`, have: escapes, goal: 1 },
-    { title: "Old fox", how: "Escape the house hounds five times.", have: escapes, goal: 5 },
-    { title: "Clean record", how: "Have ten routes checked by the contract, every step legal.", have: clean, goal: 10 },
-    { title: "Master of hounds", how: "Hunt a friend and catch them.", have: catches.length, goal: 1 },
-    { title: "Quick kill", how: "Catch a friend by round 4.", have: quick, goal: 1 },
-    { title: "Pack animal", how: "Finish a pack with friends.", have: packs.played, goal: 1 },
-    { title: "Last one standing", how: "Win a pack.", have: packs.won, goal: 1 },
+    {
+      title: "Got away",
+      icon: "fox",
+      how: `Survive all ${HEATH.rounds} rounds against the house.`,
+      have: escapes,
+      goal: 1,
+    },
+    { title: "Old fox", icon: "fox", how: "Escape the house hounds five times.", have: escapes, goal: 5 },
+    {
+      title: "Clean record",
+      icon: "fox",
+      how: "Have ten routes checked by the contract, every step legal.",
+      have: clean,
+      goal: 10,
+    },
+    { title: "Master of hounds", icon: "baron", how: "Hunt a friend and catch them.", have: catches.length, goal: 1 },
+    { title: "Quick kill", icon: "duchess", how: "Catch a friend by round 4.", have: quick, goal: 1 },
+    { title: "Pack animal", icon: "warden", how: "Finish a pack with friends.", have: packs.played, goal: 1 },
+    { title: "Last one standing", icon: "warden", how: "Win a pack.", have: packs.won, goal: 1 },
   ];
 }
 
@@ -132,17 +148,26 @@ export function Profile() {
 
   return (
     <main className="page profile">
-      <p className="kicker">{mine ? "Your profile" : "Player"}</p>
-      <h1>{name ?? shortAddr(address)}</h1>
-      <p className="fine">
-        <code>{address}</code>
-      </p>
-      {mine && (
-        <NameField
-          account={account}
-          onSaved={(n) => setD({ ...d, info: { ...(d.info ?? { address, packs: { played: 0, won: 0 } }), name: n } })}
-        />
-      )}
+      <div className="profile-card">
+        <div className="avatar" aria-hidden="true">
+          <PieceIcon kind="fox" size={128} />
+        </div>
+        <div>
+          <p className="kicker">{mine ? "Your profile" : "Player"}</p>
+          <h1>{name ?? shortAddr(address)}</h1>
+          <p className="addr">
+            <code>{address}</code>
+          </p>
+          {mine && (
+            <NameField
+              account={account}
+              onSaved={(n) =>
+                setD({ ...d, info: { ...(d.info ?? { address, packs: { played: 0, won: 0 } }), name: n } })
+              }
+            />
+          )}
+        </div>
+      </div>
 
       <div className="stat-tiles">
         <div>
@@ -170,37 +195,44 @@ export function Profile() {
         </div>
       </div>
 
-      <h2 id="challenges">
-        Challenges · {got} of {ch.length}
-      </h2>
+      <div className="ch-head" id="challenges">
+        <h2>Challenges</h2>
+        <div className="ch-bar" role="img" aria-label={`${got} of ${ch.length} challenges done`}>
+          <i style={{ width: `${(got / ch.length) * 100}%` }} />
+        </div>
+        <strong className="ch-count">
+          {got} of {ch.length}
+        </strong>
+      </div>
       <ul className="challenges">
         {ch.map((c) => {
           const done = c.have >= c.goal;
           return (
             <li key={c.title} className={done ? "done" : ""}>
-              <span className="mark" aria-hidden="true">
-                {done ? "✓" : ""}
+              <span className="medal" aria-hidden="true">
+                <PieceIcon kind={c.icon} size={52} />
               </span>
-              <div>
-                <strong>{c.title}</strong>
-                <div className="fine">{c.how}</div>
-              </div>
+              <strong>{c.title}</strong>
+              <span className="fine">{c.how}</span>
               <span className="prog">
-                {Math.min(c.have, c.goal)}/{c.goal}
+                <i>
+                  <b style={{ width: `${(Math.min(c.have, c.goal) / c.goal) * 100}%` }} />
+                </i>
+                {done ? "Done" : `${Math.min(c.have, c.goal)}/${c.goal}`}
               </span>
             </li>
           );
         })}
       </ul>
       {mine && got < ch.length && (
-        <p>
+        <div className="btn-row">
           <Link className="primary" to="/play">
             Play a chase
-          </Link>{" "}
+          </Link>
           <Link className="secondary" to="/pack">
             Hunt together
           </Link>
-        </p>
+        </div>
       )}
 
       <h2>Recent chases</h2>

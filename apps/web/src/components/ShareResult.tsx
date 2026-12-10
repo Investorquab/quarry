@@ -17,6 +17,7 @@ export function ShareResult({ m, history }: { m: MatchState; history: MatchHisto
             map: HEATH,
             id: m.id.toString(),
             escaped,
+            caught: m.outcome === Outcome.Caught,
             rounds: escaped ? m.round : Math.max(0, m.round - 1),
             total: HEATH.rounds,
             route: [history.route.den, ...history.route.cells],
@@ -25,7 +26,7 @@ export function ShareResult({ m, history }: { m: MatchState; history: MatchHisto
             chain: NET.name === "sepolia" ? "Sepolia" : "a local test chain",
           }
         : undefined,
-    [history.route, m.id, m.round, m.houndCells, escaped],
+    [history.route, m.id, m.round, m.outcome, m.houndCells, escaped],
   );
   // draw the card once, so it shows here and saves at once (a phone's share sheet must open on the tap)
   useEffect(() => {

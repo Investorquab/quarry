@@ -1,4 +1,5 @@
 import { HOUNDS } from "@quarry/core";
+import { HOUND_KINDS, PieceIcon } from "./Pieces";
 
 /** The Royal Hunt: each hound's emblem, drawn around (0, 0) to sit inside an 18-unit token. */
 export const HOUND_EMBLEMS = ["crown", "tiara", "lantern"] as const;
@@ -39,12 +40,7 @@ export function HoundEmblem({ i }: { i: number }) {
   }
 }
 
-/** A hound's token on its own, for legends and cards. */
+/** A hound's figurine on its own, for legends and cards. */
 export function HoundBadge({ i, size = 26 }: { i: number; size?: number }) {
-  return (
-    <svg className={`hound-badge h${i}`} width={size} height={size} viewBox="-20 -20 40 40" aria-hidden="true">
-      <circle r={19} />
-      <HoundEmblem i={i} />
-    </svg>
-  );
+  return <PieceIcon kind={HOUND_KINDS[i]} size={Math.round(size * 1.5)} className={`hound-badge h${i}`} />;
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { HEATH, label } from "@quarry/core";
 import { NO_SNIFF, Outcome, readHistory, readMatch, type MatchHistory, type MatchState } from "@quarry/client";
-import { Board } from "../components/Board";
+import { IsoBoard } from "../components/IsoBoard";
 import { FindQuarry } from "../components/FindQuarry";
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
@@ -105,7 +105,7 @@ export function Chase() {
           </p>
         </div>
         <div className="board">
-          <Board
+          <IsoBoard
             map={HEATH}
             hounds={route ? hounds : m.houndCells}
             route={route}
@@ -144,7 +144,7 @@ export function Chase() {
           </div>
         )}
       </section>
-      <aside>
+      <aside className="panel">
         <h2>The proof</h2>
         {h.route ? (
           <p className={legal ? "ok" : "bad"}>
@@ -198,8 +198,12 @@ export function Chase() {
         </div>
         {m.outcome !== Outcome.None && <ShareResult m={m} history={h} />}
         <div className="end-actions">
-          <button onClick={share}>{copied ? "Link copied" : "Copy the replay link"}</button>
-          <Link to="/play">Play a chase</Link>
+          <Link to="/play" className="primary">
+            Play a chase
+          </Link>
+          <button className="secondary" onClick={share}>
+            {copied ? "Link copied" : "Copy the replay link"}
+          </button>
         </div>
         {m.outcome === Outcome.None && (
           <>

@@ -83,7 +83,7 @@ export function coach({ m, history, at, possible, dashing, planned, friend }: Co
     return {
       tone: "act",
       title: "Your move. Get away from the hounds.",
-      body: "The pink YOU is you, and only you can see it. Click a highlighted square to step there, or Hold to stay. If a hound (the crown, the tiara or the lantern) lands on your square, you're caught.",
+      body: "You're the fox with the YOU tag, and only you can see it. Tap a glowing square to step there, or Hold to stay. If a hound lands on your square, you're caught.",
     };
   }
   if (m.round === rounds) {
@@ -114,12 +114,12 @@ export function coach({ m, history, at, possible, dashing, planned, friend }: Co
       ? {
           tone: "act",
           title: `${names[sniff.hound]} smelled you!`,
-          body: "You're inside the blue diamond, within two squares of that hound. The hounds now know you're close. Move away.",
+          body: "You're inside the dashed sniff zone, within two squares of that hound. The hounds now know you're close. Move away.",
         }
       : {
           tone: "act",
           title: `${names[sniff.hound]} sniffed and smelled nothing.`,
-          body: "You're outside the blue diamond, so now the hounds know you're not in it. Keep away from them.",
+          body: "You're outside the dashed sniff zone, so now the hounds know you're not in it. Keep away from them.",
         };
   }
   return {
@@ -127,7 +127,7 @@ export function coach({ m, history, at, possible, dashing, planned, friend }: Co
     title: "Your move.",
     body:
       possible !== undefined
-        ? `The blue hatched squares are everywhere the hounds think you could be (${possible}). Stay where they least expect you.`
+        ? `The pink striped squares are everywhere the hounds think you could be (${possible}). Stay where they least expect you.`
         : "Stay away from the hounds.",
   };
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { HEATH, HOUNDS, distances, isLegalHoundMove, label, openCells, planHoundTurn } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, readMatch, type MatchState } from "@quarry/client";
-import { Board } from "../components/Board";
+import { IsoBoard } from "../components/IsoBoard";
 import { useAccount, type Account } from "../lib/account";
 import { readOnlyQuarry } from "../lib/chain";
 import { myHunts, useHunt } from "../game/useHunt";
@@ -194,7 +194,7 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
           <span>{line.body}</span>
         </div>
         <div className="board">
-          <Board
+          <IsoBoard
             map={HEATH}
             hounds={plan}
             possible={m.phase === Phase.Ended ? undefined : trail?.possible}
@@ -220,7 +220,7 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
           </div>
         </div>
       </section>
-      <aside>
+      <aside className="panel">
         <h2>Your hounds</h2>
         <div className="hounds">
           {HOUNDS.map((h, i) => (
