@@ -11,6 +11,8 @@ import { PackPage } from "./pages/Pack";
 import { Profile, useChallengeCount } from "./pages/Profile";
 import { exportGuestKey, getFhe, provider } from "./lib/chain";
 import { applyProfileCode, connectWallet, hasWallet, switchToGuest, useAccount } from "./lib/account";
+import { prefetchStart, warmSealer } from "./lib/seal";
+import { matchKey } from "./game/useChase";
 import { friendly } from "./lib/errors";
 import { NET } from "./lib/env";
 import { GameLogo } from "./components/GameLogo";
@@ -246,6 +248,17 @@ export function App() {
     const t = setTimeout(() => void getFhe().catch(() => undefined), 800);
     return () => clearTimeout(t);
   }, []);
+  // seal the next chase's den and moves while the player reads the landing page: proving takes a
+  // while on a phone, and this way it is usually done before they press Start
+  const { address } = useAccount();
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (localStorage.getItem(matchKey(address))) return; // a chase is on: the play screen takes over
+      warmSealer();
+      prefetchStart(address).catch(() => undefined);
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [address]);
   return (
     <>
       <World />

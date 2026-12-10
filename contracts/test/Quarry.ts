@@ -278,6 +278,39 @@ describe("Quarry", function () {
       expect(await p.pos()).to.eq(17);
       expect(await p.dashesLeft()).to.eq(1);
     });
+
+    it("plays a whole chase from one proof: the den and all eight moves (88 values)", async function () {
+      // the web app seals the whole chase before Start, so a phone never proves again mid-chase
+      const ctx = await deployQuarry();
+      const inp = fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address);
+      for (let i = 0; i < 80; i++) inp.add8(i % 5);
+      for (let d = 0; d < 8; d++) inp.add8(d);
+      const k = await inp.encrypt();
+      const c = ctx.c.connect(ctx.quarry);
+      await (await c.createMatch(ethers.ZeroAddress, k.handles[80 + 3], k.inputProof)).wait();
+      const p = new Play(ctx, await ctx.c.matchCount());
+      await (await c.move(p.id, k.handles[HOLD], k.handles[5 + HOLD], k.inputProof)).wait();
+      await p.houndsStay();
+      for (let t = 1; t < 8; t++) {
+        const r = await p.decryptRound();
+        await (
+          await c.settleAndMove(
+            p.id,
+            r.abiEncodedClearValues,
+            r.decryptionProof,
+            k.handles[t * 10 + HOLD],
+            k.handles[t * 10 + 5 + HOLD],
+            k.inputProof,
+          )
+        ).wait();
+        await p.houndsStay();
+      }
+      await p.settle();
+      const m = await p.state();
+      expect(m.phase).to.eq(Phase.Ended);
+      expect(m.outcome).to.eq(Outcome.Escaped);
+      expect(await c.getStepHandles(p.id)).to.have.length(16);
+    });
   });
 
   describe("dash", function () {

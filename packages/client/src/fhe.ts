@@ -167,8 +167,13 @@ export interface DirPack {
   proof: string;
 }
 
-/** Moves sealed under one proof: proving costs the same for 10 values or 40, so one seal covers 4 moves. */
+/**
+ * Moves sealed under one proof. Proving takes about the same time for 2 values or 88 (about 14 s on a
+ * server, longer on a phone), so a chase's first seal covers every round (MOVES_PER_CHASE) and the den
+ * choices: 88 values, 704 bits, well under an input's 2048. A chase resumed on another page seals 4 at a time.
+ */
 export const MOVES_PER_SEAL = 4;
+export const MOVES_PER_CHASE = 8;
 
 /** A uniformly random permutation of 0..n-1 (Fisher-Yates over crypto randomness, no modulo bias). */
 export function shuffled(n: number, random = (max: number) => uniform(max)): number[] {

@@ -18,7 +18,7 @@ chase ends, your whole route is published with a decryption proof and re-checked
 | **Royal Seals (ERC-7984)** | [`0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32`](https://sepolia.etherscan.io/address/0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32)                                |
 | **Secret wagers**          | [`0x2bB05D19127507C2887DB0CfB9F711c3310Acf11`](https://sepolia.etherscan.io/address/0x2bB05D19127507C2887DB0CfB9F711c3310Acf11)                                |
 | **Source**                 | [`Quarry.sol`](contracts/contracts/Quarry.sol), [`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol), [`ChaseWager.sol`](contracts/contracts/ChaseWager.sol) |
-| **Tests**                  | 116 contract tests on the FHEVM mock, 100 unit tests, run on every push                                                                                        |
+| **Tests**                  | 117 contract tests on the FHEVM mock, 104 unit tests, run on every push                                                                                        |
 
 ![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
 
@@ -212,12 +212,20 @@ the player doesn't have to wait for it:
 - In a pack, the house plans the shared hounds as soon as every player still in has announced their
   move, without waiting for any of them to be mined.
 
-**Sealing moves in advance, without leaking them.** Encrypting a move takes a zero-knowledge proof,
-and its cost barely depends on how many values it covers. So the browser seals four moves in one
-proof (40 values, every direction for each move), in a Web Worker while the player thinks. A handle
+**Sealing the whole chase before it starts, without leaking it.** Encrypting a move takes a
+zero-knowledge proof made in the browser: about 14 s on a server's CPU whether it covers 2 values or
+88, and longer on a phone. So the browser seals the whole chase in one proof as soon as the app opens:
+the eight den choices and every direction for all eight rounds (88 values, 704 of an input's 2048
+bits), in a Web Worker while the player reads the page and picks a den. Nothing is proved during the
+chase. A handle
 records its position in the proof's list, so a fixed order would tell anyone reading the transaction
 which direction was played. The values are placed in a random order that only the browser knows (a
 Fisher–Yates shuffle over `crypto.getRandomValues`), so the handle a move uses says nothing about it.
+
+**Showing your own square at once.** The browser knows where each of your moves takes you, so it
+works it out with the contract's own rule (`turnResult`) and draws it without waiting for a
+decryption. It still decrypts your square in the background, and the chain's answer wins if they ever
+disagree. A chase opened on another device decrypts first, as before.
 
 **A provable ending.** `publishRoute` checks one KMS proof over the den and every step, then re-checks
 each step in the clear against the hounds' squares of that round. A finished chase can be replayed and
@@ -309,7 +317,7 @@ from your choices and the hounds', so there is no random draw a server could bia
 pnpm check   # build, lint, typecheck and every test; runs in CI on every push
 ```
 
-- **116 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
+- **117 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
   - moves: every direction, edges, walls, stepping onto a hound;
   - equal HCU cost for every direction, legal or not;
   - your den: picked under encryption, unreadable by others, the same FHE cost whichever den;
@@ -330,9 +338,10 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
     round 1, a payout before the route check or twice, a missing operator, a borrowed encrypted input;
   - the audit's attacks: borrowed or replayed encrypted inputs, replayed KMS proofs, reading the fox
     as the hounds, acting on a finished chase, sniff answers kept secret until the end.
-- **100 unit tests** (Vitest):
+- **104 unit tests** (Vitest):
   - the rules and the hounds' AI;
-  - client helpers, including the shuffled multi-move seal and the den sealed with the first moves;
+  - client helpers, including the shuffled whole-chase seal, the den sealed with the moves, and a turn worked out
+    in the browser exactly as the contract does;
   - the house hound check: a chase played to plan matches, a hound that leaves the plan is named;
   - the service: drip limits and reserve, leaderboard, settle grace, the house's moves, packs and names,
     the event archive (pruned blocks, fallback RPCs, retrying skipped blocks, a restart);

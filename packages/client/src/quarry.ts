@@ -1,5 +1,5 @@
 import { Contract, toBeHex, zeroPadValue, type ContractRunner, type Filter, type Log, type Provider } from "ethers";
-import { Trail, distances, planHoundTurn, type GameMap } from "@quarry/core";
+import { Dir, Trail, distances, planHoundTurn, quarryStep, type GameMap } from "@quarry/core";
 import { QUARRY_ABI } from "./abi.js";
 
 export const NO_SNIFF = 255;
@@ -350,4 +350,24 @@ export function checkHouseHounds(
     if (r.cover !== undefined) trail.brokeCover(r.cover);
   }
   return out;
+}
+
+/**
+ * Where one turn takes the Quarry, worked out the way `Quarry._turn` does: the first step always counts
+ * (a hold, a wall or a hound keeps it in place); the second only as a dash, which needs a direction and a
+ * dash left, and is spent even when it runs into a wall. The player knows their own moves, so the browser
+ * can show the result at once instead of waiting to decrypt it.
+ */
+export function turnResult(
+  map: GameMap,
+  from: number,
+  dirs: readonly number[],
+  hounds: readonly number[],
+  dashesLeft: number,
+): { cells: [number, number]; dashesLeft: number } {
+  const a = quarryStep(map, from, dirs[0] as Dir, hounds);
+  const second = dirs[1] ?? Dir.HOLD;
+  const dash = second < Dir.HOLD && dashesLeft > 0;
+  const b = dash ? quarryStep(map, a, second as Dir, hounds) : a;
+  return { cells: [a, b], dashesLeft: dash ? dashesLeft - 1 : dashesLeft };
 }

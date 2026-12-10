@@ -94,7 +94,7 @@ export function friendly(e: unknown): string {
   if (/insufficient funds/i.test(msg)) return "Out of test gas. Asking the faucet for more; try again in a moment.";
   if (/user rejected|user denied|rejected the request/i.test(msg)) return "You cancelled it in your wallet.";
   if (/relayer|gateway/i.test(msg))
-    return "The Zama relayer did not answer. It retries on its own; if it persists, the testnet relayer may be down.";
+    return "Zama's testnet relayer is slow to answer right now. Nothing was lost: make your move again in a moment.";
   const code = (e as { code?: string } | undefined)?.code;
   if (
     code === "NETWORK_ERROR" ||

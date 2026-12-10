@@ -8,6 +8,7 @@ import {
   type Fhe,
   linkHounds,
   trailFrom,
+  turnResult,
   type MatchHistory,
   type RoundRecord,
 } from "../src/index.js";
@@ -283,5 +284,32 @@ describe("tryToFind", () => {
       H,
     );
     expect(r.refused).toBe(false);
+  });
+});
+
+describe("turnResult", () => {
+  const far = [63, 62, 61]; // hounds out of the way
+  it("moves one step on a plain turn and keeps the dashes", () => {
+    const from = HEATH.dens[1]; // 6, top row
+    const r = turnResult(HEATH, from, [1], far, 2);
+    expect(r.cells).toEqual([quarryStep(HEATH, from, 1 as Dir, far), quarryStep(HEATH, from, 1 as Dir, far)]);
+    expect(r.dashesLeft).toBe(2);
+  });
+  it("takes a second step on a dash and spends one", () => {
+    const from = 27;
+    const a = quarryStep(HEATH, from, 3 as Dir, far);
+    const r = turnResult(HEATH, from, [3, 3], far, 2);
+    expect(r.cells).toEqual([a, quarryStep(HEATH, a, 3 as Dir, far)]);
+    expect(r.dashesLeft).toBe(1);
+  });
+  it("ignores the second step with no dashes left, and a hold never spends one", () => {
+    expect(turnResult(HEATH, 27, [3, 3], far, 0).dashesLeft).toBe(0);
+    expect(turnResult(HEATH, 27, [3, 3], far, 0).cells[1]).toBe(quarryStep(HEATH, 27, 3 as Dir, far));
+    expect(turnResult(HEATH, 27, [3, 4], far, 2).dashesLeft).toBe(2);
+  });
+  it("spends a dash that runs into the edge", () => {
+    const r = turnResult(HEATH, 0, [4, 0], far, 1); // hold, then north off the map
+    expect(r.cells).toEqual([0, 0]);
+    expect(r.dashesLeft).toBe(0);
   });
 });

@@ -11,6 +11,7 @@ import {
   readHistory,
   readMatch,
   trailFrom,
+  turnResult,
   type DirPack,
   type MatchHistory,
   type MatchState,
@@ -18,7 +19,7 @@ import {
 import { confirm, getFhe, provider, readOnlyQuarry, send, sendMove } from "../lib/chain";
 import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
-import { SEAL_MOVES, seal, sealStart, stopWorker, warmSealer } from "../lib/seal";
+import { SEAL_MOVES, prefetchStart, seal, takeStart, takeStashed, warmSealer } from "../lib/seal";
 import { fetchPreview } from "../lib/api";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
@@ -31,9 +32,8 @@ import { settleOutlook } from "./ahead";
 export const matchKey = (address: string) => `quarry.match.v2.${NET.quarry.toLowerCase()}.${address.toLowerCase()}`;
 /** Reads in a row that find no chase of ours under the saved number before it is forgotten. */
 const MISSING_LIMIT = 20;
-/** Seal again when fewer moves than this are left ready; and the longest one seal may take. */
-const PACKS_AHEAD = 2;
-const SEAL_TIMEOUT_MS = 40_000;
+/** The longest a public decryption may take before it is asked again. */
+const DECRYPT_TIMEOUT_MS = 40_000;
 
 /** A relayer request that never answers must not leave the player waiting forever. */
 async function withLimit<T>(p: Promise<T>, what: string): Promise<T> {
@@ -42,7 +42,10 @@ async function withLimit<T>(p: Promise<T>, what: string): Promise<T> {
     return await Promise.race([
       p,
       new Promise<never>((_, reject) => {
-        t = setTimeout(() => reject(new Error(`Zama's relayer took too long to ${what}. Try again.`)), SEAL_TIMEOUT_MS);
+        t = setTimeout(
+          () => reject(new Error(`Zama's relayer took too long to ${what}. Try again.`)),
+          DECRYPT_TIMEOUT_MS,
+        );
       }),
     ]);
   } finally {
@@ -50,18 +53,43 @@ async function withLimit<T>(p: Promise<T>, what: string): Promise<T> {
   }
 }
 
-async function sealPacks(address: string): Promise<DirPack[]> {
-  return guarded(seal(address), "seal the move");
+/**
+ * The player's own route, as their browser worked it out when they moved: the den, then each round's two
+ * cells and the dashes left after it. The board shows it at once, instead of waiting for Zama's relayer
+ * to decrypt what the player already knows; the decryption still runs, in the background, and wins if
+ * it ever disagrees. A chase opened on another device has none, and decrypts as before.
+ */
+interface LocalRoute {
+  den?: number;
+  turns: Record<number, [number, number, number]>;
+}
+const routeKey = (id: bigint) => `quarry.route.v3.${NET.quarry.toLowerCase()}.${id}`;
+function loadRoute(id: bigint): LocalRoute {
+  try {
+    const r = JSON.parse(localStorage.getItem(routeKey(id)) ?? "null") as LocalRoute | null;
+    if (r && typeof r === "object" && r.turns) return r;
+  } catch {
+    // unreadable: start afresh
+  }
+  return { turns: {} };
+}
+function saveRoute(id: bigint, r: LocalRoute) {
+  try {
+    localStorage.setItem(routeKey(id), JSON.stringify(r));
+  } catch {
+    // storage full or blocked: the board falls back to decrypting
+  }
 }
 
-async function guarded<T>(p: Promise<T>, what: string): Promise<T> {
-  try {
-    return await withLimit(p, what);
-  } catch (e) {
-    // a stalled request would hold up every seal queued behind it in the worker
-    if (e instanceof Error && e.message.includes("took too long")) stopWorker(e);
-    throw e;
-  }
+/** Remember the den a chase started from (its index, 0-7), for a chase started outside the play screen. */
+export function rememberDen(id: bigint, den: number) {
+  saveRoute(id, { den: HEATH.dens[den] ?? HEATH.dens[0], turns: {} });
+}
+
+/** How far a chase has got, so a read from a lagging node can't move the board backwards. */
+function progress(m: MatchState): number {
+  if (m.phase === Phase.Ended) return 1_000 + (m.routeChecked ? 1 : 0);
+  return m.round * 10 + m.phase;
 }
 /** Each poll is one cheap read unless the chase changed, so it can run often. */
 const POLL_MS = NET.name === "localhost" ? 500 : 1000;
@@ -133,13 +161,13 @@ export function useChase(account: Account) {
    * player picks it. A seal takes about 13 s (11 s of proving here, 2 s at Zama's relayer) whatever its
    * size, so each seal makes several moves' packs; a seal that stalls is dropped and retried.
    */
-  const packsRef = useRef<Promise<DirPack | undefined>[]>([]);
-  const prefetchPack = useCallback(() => {
+  const packsRef = useRef<Promise<DirPack | undefined>[]>(takeStashed(account.address).map((p) => Promise.resolve(p)));
+  const prefetchPack = useCallback((need = 1) => {
     const packs = packsRef.current;
-    if (packs.length >= PACKS_AHEAD) return;
+    if (packs.length >= need) return;
     // one seal makes several moves' packs; the next seal starts only once this one is done
     const after = packs.at(-1) ?? Promise.resolve(undefined);
-    const batch = after.catch(() => undefined).then(() => sealPacks(walletRef.current.address));
+    const batch = after.catch(() => undefined).then(() => seal(walletRef.current.address));
     const mine: Promise<DirPack | undefined>[] = Array.from({ length: SEAL_MOVES }, (_, i) =>
       batch.then(
         (b) => b[i],
@@ -164,18 +192,8 @@ export function useChase(account: Account) {
       const pack = await p;
       if (pack) return pack;
     }
-    return (await sealPacks(walletRef.current.address))[0];
+    return (await seal(walletRef.current.address))[0];
   }, [prefetchPack]);
-  /** The first seal of the next chase: the eight den choices and the first moves, made before Start. */
-  const startSealRef = useRef<Promise<{ den: DirPack; packs: DirPack[] }>>();
-  const prefetchStart = useCallback(() => {
-    if (startSealRef.current) return;
-    const p = guarded(sealStart(walletRef.current.address), "seal your den choice");
-    p.catch(() => {
-      if (startSealRef.current === p) startSealRef.current = undefined;
-    });
-    startSealRef.current = p;
-  }, []);
   const [view, setView] = useState<ChaseView>(() => {
     dropOldKeys();
     const saved = localStorage.getItem(matchKey(account.address));
@@ -190,6 +208,10 @@ export function useChase(account: Account) {
   });
   const patch = useCallback((p: Partial<ChaseView>) => setView((v) => ({ ...v, ...p })), []);
   const missingRef = useRef(0);
+  /** The furthest state read so far, per chase: older reads (from a lagging node) are ignored. */
+  const latestRef = useRef<{ id: bigint; progress: number }>();
+  /** Background decryptions running, so each handle is asked for once at a time. */
+  const verifyingRef = useRef(new Set<string>());
   /** The chase state the history was last read for, and where each chase's events start. */
   const fullKeyRef = useRef<string>();
   const fromBlockRef = useRef(new Map<bigint, number>());
@@ -217,8 +239,8 @@ export function useChase(account: Account) {
     if (view.matchId !== undefined) return;
     void ensureGasFor(walletRef.current.address).catch(() => undefined);
     warmSealer();
-    prefetchStart();
-  }, [view.matchId, prefetchStart]);
+    prefetchStart(walletRef.current.address).catch(() => undefined);
+  }, [view.matchId]);
   const atRef = useRef<number>();
   const currentAt = useCallback(() => atRef.current, []);
   const setStatus = useCallback((status: Status) => patch({ status }), [patch]);
@@ -256,6 +278,10 @@ export function useChase(account: Account) {
         return;
       }
       missingRef.current = 0;
+      // a load-balanced RPC can answer from a node a block behind: never move the board backwards
+      const prev = latestRef.current;
+      if (prev?.id === id && progress(m) < prev.progress) return;
+      latestRef.current = { id, progress: progress(m) };
       // the cheap read above runs every poll; the history and decryption only when the chase changed
       const key = `${id}:${m.round}:${m.phase}:${m.outcome}:${m.routeChecked}:${m.dashesLeft}`;
       if (key === fullKeyRef.current) {
@@ -268,34 +294,66 @@ export function useChase(account: Account) {
         c.getStepRounds(id).then((r: bigint[]) => r.map(Number)),
       ]);
       const handles = [m.den, ...stepHandles];
-      const missing = [...handles, m.dashesLeft].filter((h) => !clearRef.current.has(h.toLowerCase()));
-      if (missing.length) {
-        const d = await decryptor();
-        const res = await d.decrypt(missing);
+      // what this browser already knows: the den it chose and the cells of each turn it sent
+      const mine = loadRoute(id);
+      const known = handles.map((_, i) => {
+        if (i === 0) return mine.den;
+        const r = stepRounds[i - 1];
+        const second = i > 1 && stepRounds[i - 2] === r ? 1 : 0;
+        return mine.turns[r]?.[second];
+      });
+      const lastTurn = stepRounds.length ? mine.turns[stepRounds[stepRounds.length - 1]] : undefined;
+      const knownDashes = stepRounds.length === 0 ? HEATH.dashes : lastTurn?.[2];
+      const unread = [...handles, m.dashesLeft].filter((h) => !clearRef.current.has(h.toLowerCase()));
+      const decrypt = async (hs: string[]) => {
+        const res = await (await decryptor()).decrypt(hs);
         for (const [h, v] of res) clearRef.current.set(h, Number(v));
+      };
+      if (
+        known.some((v, i) => v === undefined && !clearRef.current.has(handles[i].toLowerCase())) ||
+        (knownDashes === undefined && unread.length)
+      ) {
+        // a chase from another device, or a turn this browser didn't record: decrypt before showing it
+        await decrypt(unread);
+      } else if (unread.length) {
+        // everything is known here: check it against the chain in the background
+        const ask = unread.filter((h) => !verifyingRef.current.has(h));
+        if (ask.length) {
+          ask.forEach((h) => verifyingRef.current.add(h));
+          decrypt(ask)
+            .then(() => {
+              const differs = handles.some((h, i) => {
+                const v = clearRef.current.get(h.toLowerCase());
+                return v !== undefined && known[i] !== undefined && v !== known[i];
+              });
+              if (differs) fullKeyRef.current = undefined; // the chain's answer wins on the next poll
+            })
+            .catch(() => undefined)
+            .finally(() => ask.forEach((h) => verifyingRef.current.delete(h)));
+        }
       }
-      const route = handles.map((h) => clearRef.current.get(h.toLowerCase()));
-      if (route.some((v) => v === undefined)) return;
-      const cells = route as number[];
+      const cells = handles.map((h, i) => clearRef.current.get(h.toLowerCase()) ?? known[i]);
+      if (cells.some((v) => v === undefined)) return;
+      const path = cells as number[];
       // the hounds' sniffs are sealed to them, but the player can work out each answer from their own route
       const sniffs = new Map<number, boolean>();
       for (const r of history.rounds) {
         if (r.sniffer === undefined || r.sniffer === NO_SNIFF || !r.houndsAfter) continue;
         const last = stepRounds.lastIndexOf(r.round);
-        const pos = last >= 0 ? cells[last + 1] : cells[0];
+        const pos = last >= 0 ? path[last + 1] : path[0];
         sniffs.set(r.round, manhattan(pos, r.houndsAfter[r.sniffer]) <= HEATH.sniffRadius);
       }
-      atRef.current = cells[cells.length - 1];
+      atRef.current = path[path.length - 1];
       // a load-balanced node can serve the state before the events: read again next poll if so
       if (historyCaughtUp(m, history)) fullKeyRef.current = key;
       if (history.created) fromBlockRef.current.set(id, history.created.block);
       patch({
         m,
         history,
-        route: cells,
+        route: path,
         stepRounds,
-        at: cells[cells.length - 1],
-        dashesLeft: clearRef.current.get(m.dashesLeft.toLowerCase()),
+        at: path[path.length - 1],
+        dashesLeft: clearRef.current.get(m.dashesLeft.toLowerCase()) ?? knownDashes,
         trail: trailFrom(HEATH, history, sniffs),
       });
       return m;
@@ -317,8 +375,11 @@ export function useChase(account: Account) {
       try {
         const m = await refresh(id);
         if (!m) return;
-        // get the next move's encryption ready while the hounds move and the player thinks
-        if (m.phase !== Phase.Ended) prefetchPack();
+        // the first seal covers the whole chase; only a chase resumed here (no packs left) seals more
+        if (m.phase !== Phase.Ended) {
+          const movesLeft = HEATH.rounds - m.round + (m.phase === Phase.QuarryTurn ? 1 : 0);
+          prefetchPack(Math.min(2, movesLeft));
+        }
         if (m.phase === Phase.Settling) {
           settlingSince.current ??= Date.now();
           void roundResult(m).catch(() => undefined); // ready for the next move, which settles this round
@@ -395,10 +456,8 @@ export function useChase(account: Account) {
         const keys = getFhe();
         keys.catch(() => undefined);
         await ensureGas();
-        prefetchStart();
-        setStatus({ kind: "busy", text: "Sealing your den choice (only you will know it)…" });
-        const sealed = await startSealRef.current!;
-        startSealRef.current = undefined;
+        setStatus({ kind: "busy", text: "Sealing your den and moves in this browser (only you will know them)…" });
+        const sealed = await takeStart(walletRef.current.address);
         // the moves sealed with the den are the chase's first moves
         packsRef.current.unshift(...sealed.packs.map((p) => Promise.resolve(p)));
         setStatus({ kind: "busy", text: "Hiding you in your den…" });
@@ -409,16 +468,12 @@ export function useChase(account: Account) {
         const ev = rc.logs.map((l) => c.interface.parseLog(l)).find((e) => e?.name === "MatchCreated");
         const id: bigint = ev!.args.matchId;
         fromBlockRef.current.set(id, rc.blockNumber);
+        // the den index past the last means den 0, as in the contract
+        rememberDen(id, den);
         await keys;
         localStorage.setItem(matchKey(walletRef.current.address), id.toString());
         clearRef.current.clear();
-        setStatus({
-          kind: "busy",
-          text:
-            walletRef.current.kind === "wallet"
-              ? "Decrypting your den (only you can). Your wallet asks you to sign once: it costs nothing…"
-              : "Decrypting your den (only you can)…",
-        });
+        setStatus({ kind: "busy", text: "Hiding you in your den…" });
         patch({
           matchId: id,
           route: [],
@@ -437,7 +492,7 @@ export function useChase(account: Account) {
         setStatus({ kind: "error", text: friendly(e) });
       }
     },
-    [ensureGas, patch, refresh, setStatus, prefetchStart],
+    [ensureGas, patch, refresh, setStatus],
   );
 
   const play = useCallback(
@@ -453,7 +508,17 @@ export function useChase(account: Account) {
         const m = view.m;
         // the last round is still waiting for its result: settle it in the same transaction
         // (if someone else settles it first, the contract just makes the move)
-        const pending = m?.phase === Phase.Settling ? await roundResult(m) : undefined;
+        // (a slow relayer answer is asked for again once before giving up)
+        const pending = m?.phase === Phase.Settling ? await roundResult(m).catch(() => roundResult(m)) : undefined;
+        // remember where this turn takes the player, so the board needn't wait to decrypt it
+        const from = atRef.current;
+        if (m && from !== undefined) {
+          const round = pending ? m.round + 1 : m.round;
+          const t = turnResult(HEATH, from, dirs, m.houndCells, view.dashesLeft ?? HEATH.dashes);
+          const mine = loadRoute(id);
+          mine.turns[round] = [t.cells[0], t.cells[1], t.dashesLeft];
+          saveRoute(id, mine);
+        }
         // a turn is always two sealed steps (the second a hold unless it dashes), so a dash looks like a move
         const tx = pending
           ? await sendMove(
@@ -478,7 +543,7 @@ export function useChase(account: Account) {
         setStatus({ kind: "error", text: friendly(e) });
       }
     },
-    [ensureGas, patch, takePack, refresh, roundResult, setStatus, view.matchId, view.m],
+    [ensureGas, patch, takePack, refresh, roundResult, setStatus, view.matchId, view.m, view.dashesLeft],
   );
 
   const leave = forget;

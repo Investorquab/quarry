@@ -8,7 +8,7 @@ describe("friendly", () => {
     expect(friendly({ shortMessage: "insufficient funds for intrinsic transaction cost" })).toMatch(/Out of test gas/);
   });
   it("blames the relayer, not the player, when it is down", () => {
-    expect(friendly(new Error("RelayerV2ResponseApiError: relayer returned 500"))).toMatch(/Zama relayer/);
+    expect(friendly(new Error("RelayerV2ResponseApiError: relayer returned 500"))).toMatch(/testnet relayer/);
   });
   it("says the network is unreachable, without blaming the relayer, when a request can't get out", () => {
     for (const e of [

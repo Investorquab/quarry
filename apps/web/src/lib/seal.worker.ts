@@ -12,6 +12,8 @@ export interface SealRequest {
   user: string;
   /** The chase's first seal: the eight den choices too. */
   start?: boolean;
+  /** How many moves to seal. */
+  moves: number;
 }
 export type SealReply = { id: number; packs: DirPack[]; den?: DirPack } | { id: number; error: string };
 
@@ -36,10 +38,10 @@ self.onmessage = async (e: MessageEvent<SealRequest | { warm: string }>) => {
   try {
     const inst = await load(msg.rpcUrl);
     if (msg.start) {
-      const { den, packs } = await encryptStartPacks(inst, msg.contract, msg.user);
+      const { den, packs } = await encryptStartPacks(inst, msg.contract, msg.user, msg.moves);
       self.postMessage({ id: msg.id, packs, den } satisfies SealReply);
     } else {
-      const packs = await encryptPacks(inst, msg.contract, msg.user);
+      const packs = await encryptPacks(inst, msg.contract, msg.user, msg.moves);
       self.postMessage({ id: msg.id, packs } satisfies SealReply);
     }
   } catch (err) {

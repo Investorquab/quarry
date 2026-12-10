@@ -6,8 +6,8 @@ import { API } from "./env";
 import { NET } from "./env";
 import { confirm, readOnlyQuarry, send } from "./chain";
 import { ensureGas } from "./gas";
-import { sealStart } from "./seal";
-import { matchKey } from "../game/useChase";
+import { stashPacks, takeStart } from "./seal";
+import { matchKey, rememberDen } from "../game/useChase";
 
 /**
  * Packs: up to four players hide from the same three hounds. Each plays their own chase on the
@@ -78,13 +78,15 @@ export async function joinPack(
   onStatus("Getting free test gas…");
   await ensureGas(account.address);
   onStatus("Sealing your den (a random one of the eight; only you will know which)…");
-  const sealed = await sealStart(account.address);
+  const sealed = await takeStart(account.address);
   const den = crypto.getRandomValues(new Uint32Array(1))[0] % sealed.den.handles.length;
   const c = quarryContract(NET.quarry, account.signer);
   const rc = await confirm(await send(c, "createMatch", ZeroAddress, sealed.den.handles[den], sealed.den.proof));
   const ev = rc.logs.map((l) => c.interface.parseLog(l)).find((e) => e?.name === "MatchCreated");
   const matchId: string = ev!.args.matchId.toString();
   localStorage.setItem(matchKey(account.address), matchId);
+  rememberDen(BigInt(matchId), den);
+  stashPacks(account.address, sealed.packs);
   onStatus(account.kind === "wallet" ? "Sign in your wallet to join the pack…" : "Joining the pack…");
   const signature = await account.signer.signMessage(joinMessage(packId, matchId));
   return post<Pack>("/api/pack", { packId, matchId, signature, create });
