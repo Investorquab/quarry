@@ -46,15 +46,16 @@ export interface RouteStep {
 
 export interface RouteCheck {
   ok: boolean;
-  /** Index of the first bad step, or -1. Step -1 means the den was not one of the four. */
+  /** Index of the first bad step, or -1. Step -1 means the den was not one of the map's. */
   badStep: number;
   reason?: string;
 }
 
 /**
  * Checks a revealed route the same way `publishRoute` does on chain:
- * the den is one of the map's four, and every step either stays or moves to an open
- * neighbouring cell that no hound stood on at the start of that round.
+ * the den is one of the map's dens, every step either stays or moves to an open neighbouring cell
+ * that no hound stood on at the start of that round, and no more turns dashed than the map allows.
+ * Every turn is two steps: the second stays put unless the Quarry dashed.
  * `houndsAtRound[r]` = the hounds' cells when the Quarry moved in round r (1-based).
  */
 export function checkRoute(
@@ -63,8 +64,9 @@ export function checkRoute(
   steps: readonly RouteStep[],
   houndsAtRound: ReadonlyMap<number, readonly number[]>,
 ): RouteCheck {
-  if (!map.dens.includes(den)) return { ok: false, badStep: -1, reason: "den is not one of the four" };
+  if (!map.dens.includes(den)) return { ok: false, badStep: -1, reason: "den is not one of the map's dens" };
   let at = den;
+  let dashed = 0;
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     const hounds = houndsAtRound.get(s.round);
@@ -72,6 +74,9 @@ export function checkRoute(
     if (!isLegalQuarryStep(map, at, s.cell, hounds)) {
       return { ok: false, badStep: i, reason: `illegal step in round ${s.round}` };
     }
+    // each turn is two steps; the second one moving is a dash
+    if (i % 2 === 1 && s.cell !== at && ++dashed > map.dashes)
+      return { ok: false, badStep: i, reason: `more than ${map.dashes} dashes` };
     at = s.cell;
   }
   return { ok: true, badStep: -1 };

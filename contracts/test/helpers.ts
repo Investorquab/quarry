@@ -10,6 +10,8 @@ export const NO_SNIFF = 255;
 export const Phase = { None: 0, QuarryTurn: 1, HoundTurn: 2, Settling: 3, Ended: 4 } as const;
 export const Outcome = { None: 0, Escaped: 1, Caught: 2, QuarryTimedOut: 3, HoundsTimedOut: 4 } as const;
 export const TIMEOUT = 600;
+/** The second step of a turn that is not a dash. */
+export const HOLD = 4;
 
 /** What a public decryption returns: the values, their ABI encoding and the KMS proof. */
 export interface Decrypted {
@@ -19,14 +21,14 @@ export interface Decrypted {
 }
 
 /**
- * A small test map with one den (18 = C3), so every test knows where the Quarry starts.
+ * A small test map whose eight dens are all 18 (C3), so every test knows where the Quarry starts.
  *   wall 19 (east of the den); walls 37 and 44 box in the corner south-east of hound 0 at 36.
  *   hounds start at 36, 62, 63.
  */
 export const LAB: GameMap = {
   name: "Lab",
   walls: wallsFrom([19, 37, 44]),
-  dens: [18, 18, 18, 18],
+  dens: [18, 18, 18, 18, 18, 18, 18, 18],
   houndStarts: [36, 62, 63],
   rounds: 8,
   coverRounds: [3, 6],
@@ -65,8 +67,10 @@ export class Play {
     readonly id: bigint,
   ) {}
 
-  static async start(ctx: Ctx, hounds = ethers.ZeroAddress): Promise<Play> {
-    await (await ctx.c.connect(ctx.quarry).createMatch(hounds)).wait();
+  /** Start a match as `as`, choosing den index `den` (encrypted). */
+  static async start(ctx: Ctx, hounds = ethers.ZeroAddress, den = 0, as = ctx.quarry): Promise<Play> {
+    const inp = await fhevm.createEncryptedInput(ctx.addr, as.address).add8(den).encrypt();
+    await (await ctx.c.connect(as).createMatch(hounds, inp.handles[0], inp.inputProof)).wait();
     return new Play(ctx, await ctx.c.matchCount());
   }
 
@@ -83,33 +87,38 @@ export class Play {
     return Number(await fhevm.userDecryptEuint(FhevmType.euint8, m.pos, this.ctx.addr, as));
   }
 
-  async move(dir: number): Promise<ContractTransactionReceipt> {
-    const inp = await fhevm.createEncryptedInput(this.ctx.addr, this.ctx.quarry.address).add8(dir).encrypt();
-    return (await (await this.c.connect(this.ctx.quarry).move(this.id, inp.handles[0], inp.inputProof)).wait())!;
+  async dashesLeft(as = this.ctx.quarry): Promise<number> {
+    const m = await this.state();
+    return Number(await fhevm.userDecryptEuint(FhevmType.euint8, m.dashesLeft, this.ctx.addr, as));
+  }
+
+  /** One turn: a step, then a second step that only counts as a dash (HOLD = no dash). */
+  async move(dir: number, second = HOLD): Promise<ContractTransactionReceipt> {
+    const inp = await fhevm
+      .createEncryptedInput(this.ctx.addr, this.ctx.quarry.address)
+      .add8(dir)
+      .add8(second)
+      .encrypt();
+    const tx = await this.c.connect(this.ctx.quarry).move(this.id, inp.handles[0], inp.handles[1], inp.inputProof);
+    return (await tx.wait())!;
   }
 
   async dash(a: number, b: number): Promise<ContractTransactionReceipt> {
-    const inp = await fhevm.createEncryptedInput(this.ctx.addr, this.ctx.quarry.address).add8(a).add8(b).encrypt();
-    const tx = await this.c.connect(this.ctx.quarry).dash(this.id, inp.handles[0], inp.handles[1], inp.inputProof);
-    return (await tx.wait())!;
+    return this.move(a, b);
   }
 
   /** Settle the round (if still pending) and move, in one transaction. Pass `r` to reuse a fetched result. */
-  async settleAndMove(dir: number, r?: Decrypted, as = this.ctx.quarry): Promise<ContractTransactionReceipt> {
+  async settleAndMove(
+    dir: number,
+    r?: Decrypted,
+    as = this.ctx.quarry,
+    second = HOLD,
+  ): Promise<ContractTransactionReceipt> {
     const res = r ?? (await this.decryptRound());
-    const inp = await fhevm.createEncryptedInput(this.ctx.addr, as.address).add8(dir).encrypt();
+    const inp = await fhevm.createEncryptedInput(this.ctx.addr, as.address).add8(dir).add8(second).encrypt();
     const tx = await this.c
       .connect(as)
-      .settleAndMove(this.id, res.abiEncodedClearValues, res.decryptionProof, inp.handles[0], inp.inputProof);
-    return (await tx.wait())!;
-  }
-
-  async settleAndDash(a: number, b: number, r?: Decrypted): Promise<ContractTransactionReceipt> {
-    const res = r ?? (await this.decryptRound());
-    const inp = await fhevm.createEncryptedInput(this.ctx.addr, this.ctx.quarry.address).add8(a).add8(b).encrypt();
-    const tx = await this.c
-      .connect(this.ctx.quarry)
-      .settleAndDash(
+      .settleAndMove(
         this.id,
         res.abiEncodedClearValues,
         res.decryptionProof,
@@ -118,6 +127,10 @@ export class Play {
         inp.inputProof,
       );
     return (await tx.wait())!;
+  }
+
+  async settleAndDash(a: number, b: number, r?: Decrypted): Promise<ContractTransactionReceipt> {
+    return this.settleAndMove(a, r, this.ctx.quarry, b);
   }
 
   async hounds(cells: [number, number, number], sniffer = NO_SNIFF, as = this.ctx.house) {

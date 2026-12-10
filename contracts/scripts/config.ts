@@ -3,7 +3,7 @@ import { HEATH, type GameMap } from "@quarry/core";
 /** The constructor argument for Quarry.sol, built from a map in @quarry/core so both sides share one source. */
 export interface QuarryConfig {
   walls: bigint;
-  dens: [number, number, number, number];
+  dens: [number, number, number, number, number, number, number, number];
   houndStarts: [number, number, number];
   rounds: number;
   coverRounds: number;

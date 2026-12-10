@@ -1,52 +1,69 @@
 /**
- * The house hounds. They play only on public facts (hound cells, dashes used, cover reveals,
- * "not caught") plus the answers to their own sniffs, which the contract lets them decrypt.
+ * The house hounds. They play only on public facts (hound cells, cover reveals, "not caught") plus the answers to their own sniffs, which the contract lets them decrypt.
  * They never see the Quarry's cell.
  */
 import { type GameMap, CELLS, isWall, manhattan, neighbours, reach } from "./map.js";
 
-/** Where the Quarry could be, given everything the hounds legitimately know. */
+/**
+ * Where the Quarry could be, given everything the hounds legitimately know. Dashes are secret, so
+ * each place is tracked with how many dashes the Quarry could have spent to get there.
+ */
 export class Trail {
-  possible: Set<number>;
+  /** `cell * 16 + dashes spent`, for every state the Quarry could be in. */
+  states: Set<number>;
 
   constructor(
     readonly map: GameMap,
-    possible?: Iterable<number>,
+    cells?: Iterable<number>,
   ) {
-    this.possible = new Set(possible ?? map.dens);
+    this.states = new Set([...(cells ?? map.dens)].map((c) => c * 16));
+  }
+
+  /** The cells the Quarry could be on. */
+  get possible(): Set<number> {
+    return new Set([...this.states].map((s) => s >> 4));
   }
 
   clone(): Trail {
-    return new Trail(this.map, this.possible);
+    const t = new Trail(this.map, []);
+    t.states = new Set(this.states);
+    return t;
   }
 
-  /** The Quarry took its turn: one step (or two on a dash), never onto a wall or a hound. */
-  quarryMoved(dashed: boolean, hounds: readonly number[]): void {
-    for (let k = 0; k < (dashed ? 2 : 1); k++) {
-      const next = new Set<number>();
-      for (const c of this.possible) {
-        next.add(c);
-        for (const n of neighbours(this.map, c)) if (!hounds.includes(n)) next.add(n);
+  /**
+   * The Quarry took its turn: one step, and a second one if it dashed (which nobody sees), never
+   * onto a wall or a hound.
+   */
+  quarryMoved(hounds: readonly number[]): void {
+    const step = (c: number) => [c, ...neighbours(this.map, c).filter((n) => !hounds.includes(n))];
+    const next = new Set<number>();
+    for (const s of this.states) {
+      const used = s & 15;
+      for (const a of step(s >> 4)) {
+        next.add(a * 16 + used);
+        if (used < this.map.dashes) for (const b of step(a)) if (b !== a) next.add(b * 16 + used + 1);
       }
-      this.possible = next;
     }
+    this.states = next;
+  }
+
+  private keep(ok: (cell: number) => boolean) {
+    for (const s of [...this.states]) if (!ok(s >> 4)) this.states.delete(s);
   }
 
   /** The hounds moved and the round settled "not caught". */
   notCaught(hounds: readonly number[]): void {
-    for (const c of [...this.possible]) {
-      if (hounds.some((h) => manhattan(h, c) <= this.map.catchRadius)) this.possible.delete(c);
-    }
+    this.keep((c) => !hounds.some((h) => manhattan(h, c) <= this.map.catchRadius));
   }
 
   sniffed(hound: number, near: boolean): void {
-    for (const c of [...this.possible]) {
-      if (manhattan(c, hound) <= this.map.sniffRadius !== near) this.possible.delete(c);
-    }
+    this.keep((c) => manhattan(c, hound) <= this.map.sniffRadius === near);
   }
 
   brokeCover(c: number): void {
-    this.possible = new Set([c]);
+    const kept = [...this.states].filter((s) => s >> 4 === c);
+    // the cell is public; the dashes spent getting there may still be any the trail allowed
+    this.states = new Set(kept.length ? kept : [c * 16]);
   }
 }
 

@@ -14,6 +14,7 @@ import {
   type RouteStep,
 } from "@quarry/core";
 import {
+  HOLD,
   LAB,
   NO_SNIFF,
   Outcome,
@@ -56,7 +57,7 @@ describe("Quarry", function () {
       expect(await c.sniffRadius()).to.eq(2);
       expect(await c.houndSteps()).to.eq(2);
       expect(await c.turnTimeout()).to.eq(TIMEOUT);
-      expect((await c.getDens()).map(Number)).to.deep.eq([18, 18, 18, 18]);
+      expect((await c.getDens()).map(Number)).to.deep.eq([18, 18, 18, 18, 18, 18, 18, 18]);
       expect((await c.getHoundStarts()).map(Number)).to.deep.eq([36, 62, 63]);
       expect(await c.house()).to.eq(house.address);
     });
@@ -69,7 +70,9 @@ describe("Quarry", function () {
     });
 
     it("rejects a den on a wall", async function () {
-      expect(await deployError(deployQuarry(labWith({ dens: [19, 18, 18, 18] })))).to.contain("BadConfig");
+      expect(await deployError(deployQuarry(labWith({ dens: [19, 18, 18, 18, 18, 18, 18, 18] })))).to.contain(
+        "BadConfig",
+      );
     });
 
     it("rejects a hound start on a wall or off the map", async function () {
@@ -101,13 +104,14 @@ describe("Quarry", function () {
       expect(m.hounds).to.eq(ctx.house.address);
       expect(m.phase).to.eq(Phase.QuarryTurn);
       expect(m.round).to.eq(1);
-      expect(m.dashesLeft).to.eq(2);
+      expect(await p.dashesLeft()).to.eq(2);
       expect(m.houndCells.map(Number)).to.deep.eq([36, 62, 63]);
     });
 
     it("emits MatchCreated with the house as the hounds by default", async function () {
-      const { c, quarry, house } = await deployQuarry();
-      await expect(c.connect(quarry).createMatch(ethers.ZeroAddress))
+      const { c, addr, quarry, house } = await deployQuarry();
+      const inp = await fhevm.createEncryptedInput(addr, quarry.address).add8(0).encrypt();
+      await expect(c.connect(quarry).createMatch(ethers.ZeroAddress, inp.handles[0], inp.inputProof))
         .to.emit(c, "MatchCreated")
         .withArgs(1, quarry.address, house.address);
     });
@@ -121,24 +125,42 @@ describe("Quarry", function () {
     it("refuses a solo match when there is no house", async function () {
       const ctx = await deployQuarry();
       await ctx.c.connect(ctx.owner).setHouse(ethers.ZeroAddress);
-      await expect(ctx.c.connect(ctx.quarry).createMatch(ethers.ZeroAddress)).to.be.revertedWithCustomError(
-        ctx.c,
-        "NoHouse",
-      );
+      await expect(Play.start(ctx)).to.be.revertedWithCustomError(ctx.c, "NoHouse");
     });
 
-    it("draws the den from the four dens, readable by the Quarry only", async function () {
+    it("starts at the den the Quarry picked, readable by the Quarry only", async function () {
       const ctx = await deployQuarry(HEATH);
-      const seen = new Set<number>();
       for (let i = 0; i < 8; i++) {
-        const p = await Play.start(ctx);
-        const den = await p.pos();
-        expect(HEATH.dens).to.include(den);
-        seen.add(den);
+        const p = await Play.start(ctx, ethers.ZeroAddress, i);
+        expect(await p.pos()).to.eq(HEATH.dens[i]);
         const m = await p.state();
-        expect(Number(await fhevm.userDecryptEuint(FhevmType.euint8, m.den, ctx.addr, ctx.quarry))).to.eq(den);
+        expect(Number(await fhevm.userDecryptEuint(FhevmType.euint8, m.den, ctx.addr, ctx.quarry))).to.eq(
+          HEATH.dens[i],
+        );
       }
-      expect(seen.size).to.be.greaterThan(1);
+    });
+
+    it("treats a den index past the last as the first den", async function () {
+      const ctx = await deployQuarry(HEATH);
+      for (const i of [8, 200, 255]) {
+        const p = await Play.start(ctx, ethers.ZeroAddress, i);
+        expect(await p.pos()).to.eq(HEATH.dens[0]);
+      }
+    });
+
+    it("costs the same HCU whichever den is picked", async function () {
+      const ctx = await deployQuarry(HEATH);
+      const costs: number[] = [];
+      for (const i of [0, 3, 7, 99]) {
+        const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(i).encrypt();
+        const rc = await (
+          await ctx.c.connect(ctx.quarry).createMatch(ethers.ZeroAddress, inp.handles[0], inp.inputProof)
+        ).wait();
+        const cost = hcu(rc!);
+        if (cost === undefined) this.skip();
+        costs.push(cost!);
+      }
+      expect(new Set(costs).size).to.eq(1);
     });
 
     it("hides the den from the hounds and from strangers", async function () {
@@ -172,7 +194,7 @@ describe("Quarry", function () {
     }
 
     it("stays put at the edge of the map", async function () {
-      const ctx = await deployQuarry(labWith({ dens: [0, 0, 0, 0] }));
+      const ctx = await deployQuarry(labWith({ dens: [0, 0, 0, 0, 0, 0, 0, 0] }));
       let p = await Play.start(ctx);
       await p.move(Dir.N);
       expect(await p.pos()).to.eq(0);
@@ -204,9 +226,9 @@ describe("Quarry", function () {
     it("only the Quarry can move", async function () {
       const ctx = await deployQuarry();
       const p = await Play.start(ctx);
-      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.stranger.address).add8(0).encrypt();
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.stranger.address).add8(0).add8(HOLD).encrypt();
       await expect(
-        ctx.c.connect(ctx.stranger).move(p.id, inp.handles[0], inp.inputProof),
+        ctx.c.connect(ctx.stranger).move(p.id, inp.handles[0], inp.handles[1], inp.inputProof),
       ).to.be.revertedWithCustomError(ctx.c, "NotQuarry");
     });
 
@@ -220,10 +242,10 @@ describe("Quarry", function () {
     it("emits QuarryMoved without saying where, and hands the turn to the hounds", async function () {
       const ctx = await deployQuarry();
       const p = await Play.start(ctx);
-      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.N).encrypt();
-      await expect(ctx.c.connect(ctx.quarry).move(p.id, inp.handles[0], inp.inputProof))
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.N).add8(HOLD).encrypt();
+      await expect(ctx.c.connect(ctx.quarry).move(p.id, inp.handles[0], inp.handles[1], inp.inputProof))
         .to.emit(ctx.c, "QuarryMoved")
-        .withArgs(p.id, 1, false);
+        .withArgs(p.id, 1);
       expect((await p.state()).phase).to.eq(Phase.HoundTurn);
     });
 
@@ -247,13 +269,14 @@ describe("Quarry", function () {
         return inp.encrypt();
       };
       let k = await pack();
-      await (await ctx.c.connect(ctx.quarry).move(p.id, k.handles[Dir.N], k.inputProof)).wait();
+      await (await ctx.c.connect(ctx.quarry).move(p.id, k.handles[Dir.N], k.handles[5 + HOLD], k.inputProof)).wait();
       expect(await p.pos()).to.eq(10);
       await p.houndsStay();
       await p.settle();
       k = await pack();
-      await (await ctx.c.connect(ctx.quarry).dash(p.id, k.handles[Dir.W], k.handles[5 + Dir.S], k.inputProof)).wait();
+      await (await ctx.c.connect(ctx.quarry).move(p.id, k.handles[Dir.W], k.handles[5 + Dir.S], k.inputProof)).wait();
       expect(await p.pos()).to.eq(17);
+      expect(await p.dashesLeft()).to.eq(1);
     });
   });
 
@@ -263,29 +286,60 @@ describe("Quarry", function () {
       const p = await Play.start(ctx);
       await p.dash(Dir.N, Dir.W);
       expect(await p.pos()).to.eq(9);
-      const m = await p.state();
-      expect(m.dashesLeft).to.eq(1);
+      expect(await p.dashesLeft()).to.eq(1);
       expect(await ctx.c.getStepRounds(p.id)).to.deep.eq([1n, 1n]);
     });
 
-    it("announces that a dash happened", async function () {
+    it("a plain move keeps the dashes, and says nothing either way", async function () {
       const ctx = await deployQuarry();
       const p = await Play.start(ctx);
-      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(0).add8(0).encrypt();
-      await expect(ctx.c.connect(ctx.quarry).dash(p.id, inp.handles[0], inp.handles[1], inp.inputProof))
-        .to.emit(ctx.c, "QuarryMoved")
-        .withArgs(p.id, 1, true);
+      const rc = await p.move(Dir.N);
+      expect(await p.dashesLeft()).to.eq(2);
+      const ev = rc.logs.map((l) => ctx.c.interface.parseLog(l)).find((l) => l?.name === "QuarryMoved")!;
+      expect(ev.args.length).to.eq(2);
+      expect(await cannotDecrypt((await p.state()).dashesLeft, ctx.addr, ctx.house)).to.eq(true);
+      expect(await cannotDecrypt((await p.state()).dashesLeft, ctx.addr, ctx.stranger)).to.eq(true);
     });
 
-    it("runs out after two dashes", async function () {
+    it("runs out after two dashes: a third second step is silently ignored", async function () {
       const ctx = await deployQuarry();
       const p = await Play.start(ctx);
       for (let r = 0; r < 2; r++) {
-        await p.dash(Dir.HOLD, Dir.HOLD);
+        await p.dash(Dir.N, Dir.S);
         await p.houndsStay();
         await p.settle();
       }
-      await expect(p.dash(Dir.N, Dir.N)).to.be.revertedWithCustomError(ctx.c, "NoDashesLeft");
+      expect(await p.dashesLeft()).to.eq(0);
+      await p.dash(Dir.N, Dir.W);
+      expect(await p.pos()).to.eq(10);
+      expect(await p.dashesLeft()).to.eq(0);
+    });
+
+    it("a dash into a wall stays put after the first step and still spends the dash", async function () {
+      const ctx = await deployQuarry();
+      const p = await Play.start(ctx);
+      await p.dash(Dir.HOLD, Dir.E);
+      expect(await p.pos()).to.eq(18);
+      expect(await p.dashesLeft()).to.eq(1);
+    });
+
+    it("costs the same HCU with a dash or without, with dashes left or not", async function () {
+      const ctx = await deployQuarry();
+      const costs: number[] = [];
+      const p = await Play.start(ctx);
+      for (const [a, b] of [
+        [Dir.N, HOLD],
+        [Dir.S, Dir.W],
+        [Dir.E, Dir.E],
+        [Dir.HOLD, Dir.N],
+      ]) {
+        const cost = hcu(await p.dash(a, b));
+        if (cost === undefined) this.skip();
+        costs.push(cost!);
+        await p.houndsStay();
+        await p.settle();
+      }
+      expect(new Set(costs).size).to.eq(1);
     });
 
     it("costs the same HCU whichever way it goes", async function () {
@@ -511,11 +565,18 @@ describe("Quarry", function () {
       await p.move(Dir.N);
       await p.houndsStay();
       const r = await p.decryptRound();
-      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.W).encrypt();
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.W).add8(HOLD).encrypt();
       await expect(
         ctx.c
           .connect(ctx.quarry)
-          .settleAndMove(p.id, r.abiEncodedClearValues, r.decryptionProof, inp.handles[0], inp.inputProof),
+          .settleAndMove(
+            p.id,
+            r.abiEncodedClearValues,
+            r.decryptionProof,
+            inp.handles[0],
+            inp.handles[1],
+            inp.inputProof,
+          ),
       )
         .to.emit(ctx.c, "RoundSettled")
         .withArgs(p.id, 1, false)
@@ -567,11 +628,18 @@ describe("Quarry", function () {
       await p.move(Dir.HOLD);
       await p.houndsStay();
       const r = await p.decryptRound();
-      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.N).encrypt();
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.N).add8(HOLD).encrypt();
       await expect(
         ctx.c
           .connect(ctx.quarry)
-          .settleAndMove(p.id, r.abiEncodedClearValues, r.decryptionProof, inp.handles[0], inp.inputProof),
+          .settleAndMove(
+            p.id,
+            r.abiEncodedClearValues,
+            r.decryptionProof,
+            inp.handles[0],
+            inp.handles[1],
+            inp.inputProof,
+          ),
       )
         .to.emit(ctx.c, "MatchEnded")
         .withArgs(p.id, Outcome.Escaped, 8);
@@ -585,11 +653,18 @@ describe("Quarry", function () {
       await p.move(Dir.HOLD);
       await p.houndsStay();
       const r = await p.decryptRound();
-      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.HOLD).encrypt();
+      const inp = await fhevm.createEncryptedInput(ctx.addr, ctx.quarry.address).add8(Dir.HOLD).add8(HOLD).encrypt();
       await expect(
         ctx.c
           .connect(ctx.quarry)
-          .settleAndMove(p.id, r.abiEncodedClearValues, r.decryptionProof, inp.handles[0], inp.inputProof),
+          .settleAndMove(
+            p.id,
+            r.abiEncodedClearValues,
+            r.decryptionProof,
+            inp.handles[0],
+            inp.handles[1],
+            inp.inputProof,
+          ),
       )
         .to.emit(ctx.c, "BrokeCover")
         .withArgs(p.id, 3, 9);
@@ -604,20 +679,22 @@ describe("Quarry", function () {
       await p.settleAndDash(Dir.N, Dir.W);
       const m = await p.state();
       expect(m.round).to.eq(2);
-      expect(m.dashesLeft).to.eq(1);
+      expect(await p.dashesLeft()).to.eq(1);
       expect(m.phase).to.eq(Phase.HoundTurn);
       expect(await p.pos()).to.eq(9);
     });
 
-    it("refuses a dash with none left, and leaves the round unsettled", async function () {
+    it("with no dashes left, settles and takes only the first step", async function () {
       const ctx = await deployQuarry();
       const p = await Play.start(ctx);
-      await p.dash(Dir.HOLD, Dir.HOLD);
+      await p.dash(Dir.HOLD, Dir.N);
       await p.houndsStay();
-      await p.settleAndDash(Dir.HOLD, Dir.HOLD);
+      await p.settleAndDash(Dir.HOLD, Dir.S);
       await p.houndsStay();
-      await expect(p.settleAndDash(Dir.HOLD, Dir.HOLD)).to.be.revertedWithCustomError(ctx.c, "NoDashesLeft");
-      expect((await p.state()).phase).to.eq(Phase.Settling);
+      await p.settleAndDash(Dir.W, Dir.N);
+      expect((await p.state()).phase).to.eq(Phase.HoundTurn);
+      expect(await p.pos()).to.eq(17);
+      expect(await p.dashesLeft()).to.eq(0);
     });
 
     it("only the Quarry can use it", async function () {
@@ -726,10 +803,12 @@ describe("Quarry", function () {
       const { ctx, p } = await finishedMatch();
       expect((await p.state()).outcome).to.eq(Outcome.Escaped);
       const r = await p.decryptRoute();
-      const expected = [10, 9, 8, 9, 17, 18, 18, 18, 10];
+      // two steps a turn: the second repeats the first unless it was a dash
+      const expected = [10, 10, 9, 8, 9, 9, 17, 17, 18, 18, 18, 18, 18, 18, 10, 10];
+      const rounds = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8];
       await expect(ctx.c.connect(ctx.stranger).publishRoute(p.id, r.abiEncodedClearValues, r.decryptionProof))
         .to.emit(ctx.c, "RouteChecked")
-        .withArgs(p.id, true, 18, expected, [1, 2, 2, 3, 4, 5, 6, 7, 8]);
+        .withArgs(p.id, true, 18, expected, rounds);
       const m = await p.state();
       expect(m.routeChecked).to.eq(true);
       expect(m.routeLegal).to.eq(true);
@@ -786,22 +865,23 @@ describe("Quarry", function () {
       const r = rng(7);
       const trail = new Trail(HEATH);
       let at = await p.pos();
+      let used = 0;
       for (let round = 1; round <= HEATH.rounds; round++) {
         const m = await p.state();
         const hounds = m.houndCells.map(Number);
-        const dashing = round === 2;
-        if (dashing) {
-          const [a, b] = [Math.floor(r() * 5), Math.floor(r() * 5)] as Dir[];
-          await p.dash(a, b);
-          at = quarryStep(HEATH, quarryStep(HEATH, at, a, hounds), b, hounds);
-        } else {
-          const d = Math.floor(r() * 5) as Dir;
-          await p.move(d);
-          at = quarryStep(HEATH, at, d, hounds);
+        // a second step every third round; with no dashes left the contract ignores it
+        const a = Math.floor(r() * 5) as Dir;
+        const b = (round % 3 === 2 ? Math.floor(r() * 4) : Dir.HOLD) as Dir;
+        await p.dash(a, b);
+        at = quarryStep(HEATH, at, a, hounds);
+        if (b !== Dir.HOLD && used < HEATH.dashes) {
+          at = quarryStep(HEATH, at, b, hounds);
+          used++;
         }
         expect(await p.pos()).to.eq(at);
-        trail.quarryMoved(dashing, hounds);
-        expect(trail.possible.has(at)).to.eq(true);
+        expect(await p.dashesLeft()).to.eq(HEATH.dashes - used);
+        trail.quarryMoved(hounds);
+        expect(trail.states.has(at * 16 + used)).to.eq(true);
 
         const plan = planHoundTurn(HEATH, dist, hounds, trail);
         await p.hounds(plan.cells, plan.sniffer < 0 ? NO_SNIFF : plan.sniffer);
@@ -819,6 +899,7 @@ describe("Quarry", function () {
         expect(plan.cells.includes(at)).to.eq(false);
         trail.notCaught(plan.cells);
         if (HEATH.coverRounds.includes(round)) trail.brokeCover(at);
+        expect(trail.states.has(at * 16 + used)).to.eq(true);
       }
       const r2 = await p.decryptRoute();
       await expect(ctx.c.publishRoute(p.id, r2.abiEncodedClearValues, r2.decryptionProof))

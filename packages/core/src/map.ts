@@ -13,8 +13,8 @@ export interface GameMap {
   name: string;
   /** Bit i set means cell i is a wall. Same encoding as the contract's uint64. */
   walls: bigint;
-  /** The four possible starting dens. The contract picks one in secret. */
-  dens: readonly [number, number, number, number];
+  /** The eight dens. The Quarry picks one, encrypted: nobody else learns which. */
+  dens: readonly [number, number, number, number, number, number, number, number];
   /** Public starting cells of the three hounds. */
   houndStarts: readonly [number, number, number];
   /** Rounds the Quarry must survive. */
@@ -117,7 +117,8 @@ export function label(c: number): string {
 export const HEATH: GameMap = {
   name: "Heath",
   walls: wallsFrom([10, 11, 21, 29, 33, 34, 44, 45, 50]),
-  dens: [8, 15, 56, 63],
+  // two dens by each corner, so a hound can't tell even which corner you start in
+  dens: [1, 6, 8, 15, 48, 55, 57, 62],
   houndStarts: [27, 28, 36],
   rounds: 8,
   coverRounds: [3, 6],

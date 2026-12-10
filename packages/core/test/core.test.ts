@@ -130,7 +130,7 @@ describe("route check (mirror of publishRoute)", () => {
     expect(checkRoute(map, 8, steps, hounds).ok).toBe(true);
   });
 
-  it("rejects a den that is not one of the four", () => {
+  it("rejects a den that is not one of the eight", () => {
     expect(checkRoute(map, 9, [], hounds)).toMatchObject({ ok: false, badStep: -1 });
   });
 
@@ -157,7 +157,7 @@ describe("the hounds play fair", () => {
     for (let g = 0; g < 2000; g++) {
       const r = rng(1000 + g);
       const policy = g % 2 ? evasiveQuarry : randomQuarry;
-      let at = map.dens[Math.floor(r() * 4)];
+      let at = map.dens[Math.floor(r() * map.dens.length)];
       let hounds = [...map.houndStarts];
       let dashes = map.dashes;
       const trail = new Trail(map);
@@ -167,7 +167,8 @@ describe("the hounds play fair", () => {
         const dashed = choice.dirs.length === 2;
         if (dashed) dashes--;
         for (const d of choice.dirs) at = quarryStep(map, at, d, hounds);
-        trail.quarryMoved(dashed, hounds);
+        trail.quarryMoved(hounds);
+        expect(trail.states.has(at * 16 + (map.dashes - dashes))).toBe(true);
         expect(trail.possible.has(at)).toBe(true);
         const turn = planHoundTurn(map, dist, hounds, trail);
         turn.cells.forEach((c, i) => expect(isLegalHoundMove(map, hounds[i], c)).toBe(true));

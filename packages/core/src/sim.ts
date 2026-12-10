@@ -74,7 +74,7 @@ export interface SimResult {
 export function simulate(map: GameMap, policy: QuarryPolicy, seed: number): SimResult {
   const r = rng(seed);
   const dist = distances(map);
-  let at = map.dens[Math.floor(r() * 4)];
+  let at = map.dens[Math.floor(r() * map.dens.length)];
   let hounds = [...map.houndStarts];
   let dashes = map.dashes;
   const trail = new Trail(map);
@@ -83,7 +83,7 @@ export function simulate(map: GameMap, policy: QuarryPolicy, seed: number): SimR
     const dashed = choice.dirs.length === 2;
     if (dashed) dashes--;
     for (const d of choice.dirs) at = quarryStep(map, at, d, hounds);
-    trail.quarryMoved(dashed, hounds);
+    trail.quarryMoved(hounds);
     const turn = planHoundTurn(map, dist, hounds, trail);
     hounds = turn.cells;
     if (hounds.some((h) => catches(map, h, at))) return { caught: true, round };

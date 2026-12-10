@@ -6,9 +6,11 @@ import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
 /// @title Quarry: a hide-and-seek chase on a hidden map
 /// @notice One player (the Quarry) moves in secret on an 8x8 map. Three hounds move in the open.
-///         The contract checks every secret move is legal without seeing it, answers sniffs privately,
-///         reveals one "caught or not" bit per round with a KMS proof, breaks the Quarry's cover on set
-///         rounds, and at the end publishes the whole route and checks every step on chain.
+///         The Quarry picks its den in secret, and every turn is two secret steps: the second counts only
+///         on a dash, and whether it was a dash is secret too. The contract checks every secret move is
+///         legal without seeing it, answers sniffs privately, reveals one "caught or not" bit per round
+///         with a KMS proof, breaks the Quarry's cover on set rounds, and at the end publishes the whole
+///         route and every sniff answer, so anyone can check both sides played by the rules.
 /// @dev Cell index = y * 8 + x. Directions: 0 north, 1 south, 2 west, 3 east, anything else holds.
 contract Quarry is ZamaEthereumConfig {
     // ---------------------------------------------------------------- types
@@ -35,7 +37,6 @@ contract Quarry is ZamaEthereumConfig {
         Phase phase;
         Outcome outcome;
         uint8 round;
-        uint8 dashesLeft;
         uint8[3] houndCells;
         uint64 lastAction;
         bool routeChecked;
@@ -44,12 +45,14 @@ contract Quarry is ZamaEthereumConfig {
         euint8 den;
         ebool caught;
         euint8 coverPos;
+        euint8 dashesLeft;
     }
 
     // ---------------------------------------------------------------- map and settings
 
     uint8 internal constant NO_SNIFF = 255;
     uint8 internal constant CELLS = 64;
+    uint8 internal constant DENS = 8;
 
     /// @notice Bit i set means cell i is a wall.
     uint64 public immutable walls;
@@ -61,7 +64,7 @@ contract Quarry is ZamaEthereumConfig {
     uint8 public immutable houndSteps;
     uint64 public immutable turnTimeout;
 
-    uint8[4] internal _dens;
+    uint8[8] internal _dens;
     uint8[3] internal _houndStarts;
 
     address public owner;
@@ -84,7 +87,7 @@ contract Quarry is ZamaEthereumConfig {
     // ---------------------------------------------------------------- events
 
     event MatchCreated(uint256 indexed matchId, address indexed quarry, address indexed hounds);
-    event QuarryMoved(uint256 indexed matchId, uint8 round, bool dashed);
+    event QuarryMoved(uint256 indexed matchId, uint8 round);
     event HoundsMoved(uint256 indexed matchId, uint8 round, uint8[3] cells, uint8 sniffer);
     event Sniffed(uint256 indexed matchId, uint8 round, uint8 hound, bytes32 answer);
     event RoundSettled(uint256 indexed matchId, uint8 round, bool caught);
@@ -98,7 +101,6 @@ contract Quarry is ZamaEthereumConfig {
     error NotQuarry();
     error NotHounds();
     error WrongPhase(Phase expected, Phase actual);
-    error NoDashesLeft();
     error IllegalHoundMove(uint8 hound, uint8 from, uint8 to);
     error BadSniffer();
     error NoHouse();
@@ -112,7 +114,7 @@ contract Quarry is ZamaEthereumConfig {
 
     struct Config {
         uint64 walls;
-        uint8[4] dens;
+        uint8[8] dens;
         uint8[3] houndStarts;
         uint8 rounds;
         uint16 coverRounds;
@@ -124,7 +126,7 @@ contract Quarry is ZamaEthereumConfig {
 
     constructor(Config memory cfg, address house_) {
         if (cfg.rounds == 0 || cfg.rounds > 15 || cfg.houndSteps == 0 || cfg.houndSteps > 2) revert BadConfig();
-        for (uint256 i = 0; i < 4; i++) {
+        for (uint256 i = 0; i < DENS; i++) {
             if (cfg.dens[i] >= CELLS || _isWallIn(cfg.walls, cfg.dens[i])) revert BadConfig();
         }
         for (uint256 i = 0; i < 3; i++) {
@@ -152,8 +154,9 @@ contract Quarry is ZamaEthereumConfig {
     // ---------------------------------------------------------------- the Quarry
 
     /// @notice Start a match as the Quarry. `hounds` controls the three hounds; address(0) means the house.
-    ///         Your den is drawn by encrypted on-chain randomness: only you can decrypt it.
-    function createMatch(address hounds) external returns (uint256 matchId) {
+    ///         `den` is your choice of the eight dens, encrypted: an index from 0 to 7 (anything else is
+    ///         den 0). Only you can decrypt where you start.
+    function createMatch(address hounds, externalEuint8 den, bytes calldata proof) external returns (uint256 matchId) {
         address controller = hounds == address(0) ? house : hounds;
         if (controller == address(0)) revert NoHouse();
         matchId = ++matchCount;
@@ -162,46 +165,32 @@ contract Quarry is ZamaEthereumConfig {
         m.hounds = controller;
         m.phase = Phase.QuarryTurn;
         m.round = 1;
-        m.dashesLeft = dashes;
         m.houndCells = _houndStarts;
         m.lastAction = uint64(block.timestamp);
 
-        euint8 r = FHE.randEuint8(4);
-        euint8 den = FHE.select(
-            FHE.eq(r, 0),
-            FHE.asEuint8(_dens[0]),
-            FHE.select(
-                FHE.eq(r, 1),
-                FHE.asEuint8(_dens[1]),
-                FHE.select(FHE.eq(r, 2), FHE.asEuint8(_dens[2]), FHE.asEuint8(_dens[3]))
-            )
-        );
-        m.den = den;
-        m.pos = den;
-        FHE.allowThis(den);
-        FHE.allow(den, msg.sender);
+        euint8 pick = FHE.fromExternal(den, proof);
+        euint8 cellOf = FHE.asEuint8(_dens[0]);
+        for (uint8 i = 1; i < DENS; i++) cellOf = FHE.select(FHE.eq(pick, i), FHE.asEuint8(_dens[i]), cellOf);
+        m.den = cellOf;
+        m.pos = cellOf;
+        FHE.allowThis(cellOf);
+        FHE.allow(cellOf, msg.sender);
+
+        euint8 left = FHE.asEuint8(dashes);
+        FHE.allowThis(left);
+        FHE.allow(left, msg.sender);
+        m.dashesLeft = left;
 
         emit MatchCreated(matchId, msg.sender, controller);
     }
 
-    /// @notice One secret step (or a hold). Illegal steps leave you where you are; nobody learns which.
-    function move(uint256 matchId, externalEuint8 dir, bytes calldata proof) external {
+    /// @notice Your turn: two secret steps. The first always counts (a hold stays put). The second
+    ///         counts only as a dash: when it is a direction (not a hold) and you have a dash left. Whether
+    ///         you dashed, and how many dashes you have left, stay secret until the end. Illegal steps
+    ///         leave you where you are; nobody learns which.
+    function move(uint256 matchId, externalEuint8 first, externalEuint8 second, bytes calldata proof) external {
         Match storage m = _quarryTurn(matchId);
-        euint8 d = FHE.fromExternal(dir, proof);
-        _stepAndRecord(matchId, m, d);
-        _endQuarryTurn(matchId, m, false);
-    }
-
-    /// @notice Two secret steps in one turn. The dash itself is public; where it went is not.
-    function dash(uint256 matchId, externalEuint8 first, externalEuint8 second, bytes calldata proof) external {
-        Match storage m = _quarryTurn(matchId);
-        if (m.dashesLeft == 0) revert NoDashesLeft();
-        m.dashesLeft -= 1;
-        euint8 a = FHE.fromExternal(first, proof);
-        euint8 b = FHE.fromExternal(second, proof);
-        _stepAndRecord(matchId, m, a);
-        _stepAndRecord(matchId, m, b);
-        _endQuarryTurn(matchId, m, true);
+        _turn(matchId, m, FHE.fromExternal(first, proof), FHE.fromExternal(second, proof));
     }
 
     // ---------------------------------------------------------------- the hounds
@@ -259,34 +248,13 @@ contract Quarry is ZamaEthereumConfig {
         uint256 matchId,
         bytes calldata cleartexts,
         bytes calldata proof,
-        externalEuint8 dir,
-        bytes calldata inputProof
-    ) external {
-        if (!_settleIfPending(matchId, cleartexts, proof)) return;
-        Match storage m = _quarryTurn(matchId);
-        euint8 d = FHE.fromExternal(dir, inputProof);
-        _stepAndRecord(matchId, m, d);
-        _endQuarryTurn(matchId, m, false);
-    }
-
-    /// @notice The same as settleAndMove, with a dash.
-    function settleAndDash(
-        uint256 matchId,
-        bytes calldata cleartexts,
-        bytes calldata proof,
         externalEuint8 first,
         externalEuint8 second,
         bytes calldata inputProof
     ) external {
         if (!_settleIfPending(matchId, cleartexts, proof)) return;
         Match storage m = _quarryTurn(matchId);
-        if (m.dashesLeft == 0) revert NoDashesLeft();
-        m.dashesLeft -= 1;
-        euint8 a = FHE.fromExternal(first, inputProof);
-        euint8 b = FHE.fromExternal(second, inputProof);
-        _stepAndRecord(matchId, m, a);
-        _stepAndRecord(matchId, m, b);
-        _endQuarryTurn(matchId, m, true);
+        _turn(matchId, m, FHE.fromExternal(first, inputProof), FHE.fromExternal(second, inputProof));
     }
 
     /// @dev Settles the round if it is waiting for its result. Returns whether the match goes on.
@@ -357,13 +325,17 @@ contract Quarry is ZamaEthereumConfig {
         uint8[] memory cells = new uint8[](n);
         bool legal = _isDen(den);
         uint8 at = den;
+        uint256 dashed;
         uint8[] storage stepRounds = _stepRounds[matchId];
         for (uint256 i = 0; i < n; i++) {
             uint8 to = uint8(_word(cleartexts, i + 1));
             cells[i] = to;
             if (legal && !_legalStep(at, to, _houndsAtRound[matchId][stepRounds[i]])) legal = false;
+            // every turn is two steps: the second one moving means a dash was spent
+            if (i % 2 == 1 && to != at) dashed++;
             at = to;
         }
+        if (dashed > dashes) legal = false;
         m.routeChecked = true;
         m.routeLegal = legal;
         emit RouteChecked(matchId, legal, den, cells, stepRounds);
@@ -393,7 +365,7 @@ contract Quarry is ZamaEthereumConfig {
         return _sniffs[matchId][round];
     }
 
-    function getDens() external view returns (uint8[4] memory) {
+    function getDens() external view returns (uint8[8] memory) {
         return _dens;
     }
 
@@ -413,21 +385,30 @@ contract Quarry is ZamaEthereumConfig {
         if (m.phase != p) revert WrongPhase(p, m.phase);
     }
 
-    function _endQuarryTurn(uint256 matchId, Match storage m, bool dashed) internal {
-        m.phase = Phase.HoundTurn;
-        m.lastAction = uint64(block.timestamp);
-        emit QuarryMoved(matchId, m.round, dashed);
-    }
-
-    function _stepAndRecord(uint256 matchId, Match storage m, euint8 dir) internal {
+    /// @dev One turn: the first step always, the second only as a dash. The same operations run either
+    ///      way, so the cost says nothing about whether it was a dash or where it went.
+    function _turn(uint256 matchId, Match storage m, euint8 first, euint8 second) internal {
         uint8[3] memory h = m.houndCells;
         _houndsAtRound[matchId][m.round] = h;
-        euint8 next = _step(m.pos, dir, h);
-        FHE.allowThis(next);
-        FHE.allow(next, m.quarry);
-        m.pos = next;
-        _steps[matchId].push(next);
+        euint8 a = _step(m.pos, first, h);
+        ebool dash = FHE.and(FHE.lt(second, 4), FHE.gt(m.dashesLeft, 0));
+        euint8 b = FHE.select(dash, _step(a, second, h), a);
+        euint8 left = FHE.select(dash, FHE.sub(m.dashesLeft, 1), m.dashesLeft);
+        FHE.allowThis(a);
+        FHE.allow(a, m.quarry);
+        FHE.allowThis(b);
+        FHE.allow(b, m.quarry);
+        FHE.allowThis(left);
+        FHE.allow(left, m.quarry);
+        m.pos = b;
+        m.dashesLeft = left;
+        _steps[matchId].push(a);
+        _steps[matchId].push(b);
         _stepRounds[matchId].push(m.round);
+        _stepRounds[matchId].push(m.round);
+        m.phase = Phase.HoundTurn;
+        m.lastAction = uint64(block.timestamp);
+        emit QuarryMoved(matchId, m.round);
     }
 
     /// @dev Branchless: the same operations run whatever the direction, so cost reveals nothing.
@@ -464,6 +445,11 @@ contract Quarry is ZamaEthereumConfig {
         FHE.makePubliclyDecryptable(m.den);
         euint8[] storage steps = _steps[matchId];
         for (uint256 i = 0; i < steps.length; i++) FHE.makePubliclyDecryptable(steps[i]);
+        // the hounds' sniff answers too, so anyone can check the hounds played on what they knew
+        for (uint8 r = 1; r <= m.round; r++) {
+            ebool sniff = _sniffs[matchId][r];
+            if (FHE.isInitialized(sniff)) FHE.makePubliclyDecryptable(sniff);
+        }
         emit MatchEnded(matchId, outcome, m.round);
     }
 
@@ -472,7 +458,8 @@ contract Quarry is ZamaEthereumConfig {
     }
 
     function _isDen(uint8 c) internal view returns (bool) {
-        return c == _dens[0] || c == _dens[1] || c == _dens[2] || c == _dens[3];
+        for (uint256 i = 0; i < DENS; i++) if (c == _dens[i]) return true;
+        return false;
     }
 
     function _isWall(uint8 c) internal view returns (bool) {
