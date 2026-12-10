@@ -2819,3 +2819,45 @@ tr.me {
     font-size: 9px;
   }
 }
+
+/* Royal Seals: the confidential prize */
+.seals-claim,
+.seal-balance {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 210, 63, 0.16), rgba(216, 52, 60, 0.12));
+}
+.seals-claim strong,
+.seal-balance strong {
+  display: block;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 21px;
+  color: var(--gold);
+  text-shadow: 0 2px 0 var(--ink);
+}
+.seals-claim .fine,
+.seal-balance .fine {
+  margin: 4px 0 8px;
+}
+.seals-claim .primary {
+  min-height: 0;
+  padding: 8px 18px 5px;
+  font-size: 18px;
+}
+.seal-balance {
+  max-width: 560px;
+  margin: 0 auto 22px;
+}
+.seal-balance > div {
+  flex: 1;
+}
+.seal-icon {
+  flex: none;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.25));
+}

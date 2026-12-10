@@ -26,6 +26,7 @@ chase ends, your whole route is published with a decryption proof and re-checked
 - [How a chase goes](#how-a-chase-goes)
 - [The Royal Hunt](#the-royal-hunt)
 - [Play together](#play-together)
+- [Royal Seals: a confidential prize](#royal-seals-a-confidential-prize)
 - [What is hidden from whom](#what-is-hidden-from-whom)
 - [How FHE is used](#how-fhe-is-used)
 - [Architecture](#architecture)
@@ -102,6 +103,23 @@ from the pack and plays on alone against the house, so walking away never wins a
 
 A guest key lives in the browser. To play as the same player elsewhere, copy the profile code from
 the account menu and paste it on the other device, or switch to a wallet at any time.
+
+## Royal Seals: a confidential prize
+
+Finish a chase and the contract has checked your route, and you can claim **Royal Seals**, an
+[ERC-7984](https://eips.ethereum.org/EIPS/eip-7984) confidential token built on OpenZeppelin's
+`ERC7984` ([`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol)).
+
+- **The amount is secret.** It is drawn on chain with `FHE.randEuint64`: 20 to 51 seals for an
+  escape, 1 to 8 for a catch. Only you can decrypt what you won and what you hold; everyone else sees
+  an encrypted number.
+- **Nobody decides who wins.** Anyone can call `claim(chaseId)`. The token reads the result from the
+  Quarry contract and pays the chase's player, once, and only if the chase ended in an escape or a
+  catch with its route published and checked. A chase that ended by timeout pays nothing.
+- **Seals move in secret too.** `confidentialTransfer` sends an encrypted amount; a transfer larger
+  than your balance sends nothing, and the chain can't tell it apart from a real one.
+
+Claim from the end-of-chase screen; your profile shows your balance, opened in your browser only.
 
 ## What is hidden from whom
 
@@ -254,7 +272,7 @@ The contract has not been audited by a third party.
 pnpm check   # build, lint, typecheck and every test; runs in CI on every push
 ```
 
-- **71 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
+- **80 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
   - moves: every direction, edges, walls, stepping onto a hound;
   - equal HCU cost for every direction, legal or not;
   - dashes;
@@ -265,7 +283,9 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
   - settle-and-move: the race with the house, a catch drops the move, the last round;
   - timeouts;
   - route publishing: forged, twice, after a timeout;
-  - a whole chase agrees with `@quarry/core`.
+  - a whole chase agrees with `@quarry/core`;
+  - Royal Seals: payout ranges, only the player can read the amount, one claim per chase, no prize
+    for a timeout or an unchecked route, confidential transfers, an overdrawn transfer sends nothing.
 - **81 unit tests** (Vitest):
   - the rules and the hounds' AI;
   - client helpers, including the shuffled multi-move seal;
@@ -278,6 +298,7 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
 1. Open the [live game](https://quarry.185.7.81.139.sslip.io) and press **Play now**, then **Start a chase**. No wallet is needed.
 2. Make a few moves. Watch the coach: your move is checked in secret, the hounds move, one bit comes back with a proof.
 3. Finish the chase (or get caught). The route draws itself, and the contract's check is linked.
+   Then claim your Royal Seals: only you can see how many you won.
 4. On the landing page, open **How it's fair** and press **Try to find the Quarry**: the relayer refuses a stranger's key.
 5. Open **Hunt together** in a second browser (or on a phone), join the same pack, and play a round together: the hounds wait for both of you.
 6. Read [`Quarry.sol`](contracts/contracts/Quarry.sol) and the [tests](contracts/test).

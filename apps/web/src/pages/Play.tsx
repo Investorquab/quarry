@@ -9,6 +9,7 @@ import { connectWallet, hasWallet, useAccount, type Account } from "../lib/accou
 import { play as sfx } from "../lib/sound";
 import { IsoBoard } from "../components/IsoBoard";
 import { TableBoard } from "../components/TableBoard";
+import { ClaimSeals } from "../components/Seals";
 import { SoundToggle } from "../components/Toggles";
 import { useChase } from "../game/useChase";
 import { aheadOf } from "../game/ahead";
@@ -702,6 +703,7 @@ function Game({ account }: { account: Account }) {
                     Replay
                   </Link>
                 </div>
+                <ClaimSeals m={m} account={account} />
                 {history && <ShareResult m={m} history={history} />}
               </div>
             )}

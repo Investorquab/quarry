@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { BackLink } from "../components/BackLink";
+import { SealBalance } from "../components/Seals";
 import { isAddress } from "ethers";
 import { HEATH } from "@quarry/core";
 import { Outcome } from "@quarry/client";
@@ -170,6 +171,8 @@ export function Profile() {
           )}
         </div>
       </div>
+
+      {mine && <SealBalance account={account} />}
 
       <div className="stat-tiles">
         <div>

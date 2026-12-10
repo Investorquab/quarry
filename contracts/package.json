@@ -6,8 +6,10 @@
   "dependencies": {
     "@fhevm/mock-utils": "^0.4.2",
     "@fhevm/solidity": "^0.11.1",
-    "encrypted-types": "^0.0.4",
-    "@quarry/core": "workspace:*"
+    "@openzeppelin/confidential-contracts": "0.5.3",
+    "@openzeppelin/contracts": "^5.6.1",
+    "@quarry/core": "workspace:*",
+    "encrypted-types": "^0.0.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
@@ -56,6 +58,7 @@
     "format": "prettier --write \"contracts/**/*.sol\" \"test/**/*.ts\" \"deploy/**/*.ts\" \"scripts/**/*.ts\"",
     "test": "pnpm --filter @quarry/core build && hardhat test",
     "deploy:sepolia": "hardhat deploy --network sepolia --tags Quarry",
+    "deploy:seals:sepolia": "hardhat deploy --network sepolia --tags RoyalSeals",
     "verify:sepolia": "hardhat verify --network sepolia"
   },
   "overrides": {
