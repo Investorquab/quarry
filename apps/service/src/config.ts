@@ -19,8 +19,10 @@ export interface Config {
   corsOrigin: string;
   trustProxy: boolean;
   pollMs: number;
-  /** Where packs and display names are saved. */
+  /** Where packs, display names and the event archive are saved. */
   dataDir: string;
+  /** An RPC for old blocks the main one has pruned: free plans that answer 100-block ranges are enough. */
+  archiveRpcUrl?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -47,5 +49,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: env.TRUST_PROXY === "1",
     pollMs: Number(env.POLL_MS || (net.name === "localhost" ? 500 : 1000)),
     dataDir: env.DATA_DIR || "data",
+    archiveRpcUrl: env.ARCHIVE_RPC_URL || (net.name === "localhost" ? undefined : "https://sepolia.drpc.org"),
   };
 }

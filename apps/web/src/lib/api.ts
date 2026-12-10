@@ -1,3 +1,4 @@
+import type { Archived } from "@quarry/client";
 import { API } from "./env";
 
 export interface Stats {
@@ -113,6 +114,21 @@ export async function fetchPlayer(address: string): Promise<PlayerInfo | null> {
   try {
     const res = await fetch(`${API}/api/player?a=${address}`);
     return res.ok ? res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A chase's events as the service archived them, so a replay older than the RPC's day and a half
+ * still comes back whole. Null when the service can't answer: then the chain alone is asked.
+ */
+export async function fetchArchived(id: bigint): Promise<Archived | null> {
+  try {
+    const res = await fetch(`${API}/api/history?id=${id}`);
+    if (!res.ok) return null;
+    const body = (await res.json()) as Archived;
+    return Array.isArray(body.logs) && typeof body.next === "number" ? body : null;
   } catch {
     return null;
   }

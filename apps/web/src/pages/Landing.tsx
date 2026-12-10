@@ -8,7 +8,7 @@ import { GameLogo } from "../components/GameLogo";
 import { PieceIcon } from "../components/Pieces";
 import { FindQuarry } from "../components/FindQuarry";
 import { TxLink } from "../components/TxLink";
-import { fetchChases, fetchStats, type Stats } from "../lib/api";
+import { fetchChases, fetchStats, type Stats, fetchArchived } from "../lib/api";
 import { provider, readOnlyQuarry } from "../lib/chain";
 import { NET } from "../lib/env";
 import { CONTRACT_TESTS, HIDDEN, LINKS, REPO } from "../lib/facts";
@@ -23,7 +23,7 @@ async function firstVerified(c: Contract, ids: bigint[], fromBlock: number) {
   for (const id of ids.slice(0, 10)) {
     const m = await readMatch(c, id);
     if (!m.routeChecked || !m.routeLegal) continue;
-    return readHistory(c, id, START, fromBlock);
+    return readHistory(c, id, START, fromBlock, (await fetchArchived(id)) ?? undefined);
   }
   return undefined;
 }

@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { EventArchive } from "./archive.js";
 import type { Drip } from "./drip.js";
 import { leaders, type StatsIndexer } from "./stats.js";
 import { PACK_MAX, PACK_MOVE_S, type ChaseCheck, type Pack, type PackStore } from "./packs.js";
@@ -6,6 +7,8 @@ import { PACK_MAX, PACK_MOVE_S, type ChaseCheck, type Pack, type PackStore } fro
 export interface ServerDeps {
   drip: Drip;
   stats: StatsIndexer;
+  /** Every contract event, for chase histories older than the RPC keeps. */
+  archive?: EventArchive;
   health: () => Promise<Record<string, unknown>>;
   /** A player's move was broadcast (chase id, transaction hash); handled in the background. */
   onTurn?: (id: bigint, hash: string, raw?: string) => void;
@@ -81,6 +84,11 @@ export function makeServer(d: ServerDeps): Server {
         if ([quarry, hounds].some((a) => a !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(a)))
           return send(res, 400, { error: "bad address" });
         return send(res, 200, d.stats.list({ quarry, hounds, limit: 200 }));
+      }
+      if (req.method === "GET" && path === "/api/history") {
+        const id = url.searchParams.get("id") ?? "";
+        if (!/^\d{1,12}$/.test(id) || !d.archive) return send(res, 400, { error: "bad id" });
+        return send(res, 200, { next: d.archive.next, logs: d.archive.of(BigInt(id)) });
       }
       if (req.method === "GET" && path === "/api/leaders") return send(res, 200, leaders(d.stats.all(), d.house));
       if (req.method === "GET" && path === "/api/player") {

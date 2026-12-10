@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { fetchArchived } from "../lib/api";
 import { Link, useParams } from "react-router-dom";
 import { HEATH, label } from "@quarry/core";
 import { NO_SNIFF, Outcome, readHistory, readMatch, type MatchHistory, type MatchState } from "@quarry/client";
@@ -38,7 +39,9 @@ function useChaseData(id: string | undefined) {
         if (matchId < 1n || matchId > count) return setError(`There is no chase #${id} yet.`);
         const [mm, hh] = await Promise.all([
           readMatch(readOnlyQuarry, matchId),
-          readHistory(readOnlyQuarry, matchId, START, NET.fromBlock),
+          fetchArchived(matchId).then((a) =>
+            readHistory(readOnlyQuarry, matchId, START, NET.fromBlock, a ?? undefined),
+          ),
         ]);
         if (stop) return;
         setM(mm);
@@ -102,7 +105,8 @@ export function Chase() {
           <BackLink to="/chases">Chases</BackLink>
           <h1>Chase #{m.id.toString()}</h1>
           <p className="sub">
-            {outcomeLine(m)} · {h.rounds.filter((r) => r.caught !== undefined).length} rounds
+            {outcomeLine(m)} ·{" "}
+            {((n) => `${n} ${n === 1 ? "round" : "rounds"}`)(h.rounds.filter((r) => r.caught !== undefined).length)}
             {route ? ` · started at ${label(route[0])}` : ""}
           </p>
         </div>

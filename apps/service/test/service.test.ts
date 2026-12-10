@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Transaction, Wallet, parseEther } from "ethers";
+import { Interface, Transaction, Wallet, parseEther } from "ethers";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { HEATH, distances, manhattan } from "@quarry/core";
-import { Outcome, Phase, linkHounds, type MatchHistory, type MatchState } from "@quarry/client";
+import { Outcome, Phase, QUARRY_ABI, linkHounds, type MatchHistory, type MatchState } from "@quarry/client";
 import { Drip, DripLimiter } from "../src/drip.js";
 import { House, decideTurn, type HouseOptions } from "../src/house.js";
+import { EventArchive } from "../src/archive.js";
 import { StatsIndexer, leaders, median, type ChaseSummary } from "../src/stats.js";
 import type { Contract, Provider } from "ethers";
 
@@ -57,32 +61,41 @@ describe("DripLimiter", () => {
   });
 });
 
-describe("StatsIndexer", () => {
-  const ev = (blockNumber: number, eventName: string, args: Record<string, unknown>) => ({
-    blockNumber,
-    index: 0,
-    eventName,
-    args,
-  });
+describe("StatsIndexer and EventArchive", () => {
+  const iface = new Interface(QUARRY_ABI);
+  const QUARRY = "0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7";
+  let n = 0;
+  const ev = (blockNumber: number, name: string, args: unknown[]) => {
+    const { data, topics } = iface.encodeEventLog(name, args);
+    return { blockNumber, index: n, transactionHash: `0x${(n++).toString(16).padStart(64, "0")}`, topics, data };
+  };
   const events = [
-    ev(1, "MatchCreated", { matchId: 1n, quarry: A, hounds: B }),
-    ev(2, "MatchCreated", { matchId: 2n, quarry: B, hounds: A }),
-    ev(3, "QuarryMoved", { matchId: 1n, round: 1n, dashed: true }),
-    ev(5, "RoundSettled", { matchId: 1n, round: 1n, caught: true }),
-    ev(5, "MatchEnded", { matchId: 1n, outcome: 2n, round: 1n }),
-    ev(6, "RouteChecked", { matchId: 1n, legal: true }),
+    ev(1, "MatchCreated", [1n, A, B]),
+    ev(2, "MatchCreated", [2n, B, A]),
+    ev(3, "QuarryMoved", [1n, 1, true]),
+    ev(5, "RoundSettled", [1n, 1, true]),
+    ev(5, "MatchEnded", [1n, 2, 1]),
+    ev(6, "RouteChecked", [1n, true, 0, [], []]),
   ];
-  const contract = {
-    queryFilter: async (_f: string, from: number, to: number) =>
-      events.filter((e) => e.blockNumber >= from && e.blockNumber <= to),
-  } as unknown as Contract;
-  const provider = {
-    getBlockNumber: async () => 8,
-    getBlock: async (n: number) => ({ timestamp: 1000 + n * 12 }),
-  } as unknown as Provider;
+  const contract = { interface: iface } as unknown as Contract;
+  /** A node whose head is `head` and which has dropped logs before `oldest`. */
+  const node = (head: number, oldest = 0) => {
+    const asked: [number, number][] = [];
+    const p = {
+      getBlockNumber: async () => head,
+      getBlock: async (b: number) => ({ timestamp: 1000 + b * 12 }),
+      getLogs: async (f: { fromBlock: number; toBlock: number }) => {
+        asked.push([f.fromBlock, f.toBlock]);
+        if (f.fromBlock < oldest) throw new Error("pruned history unavailable");
+        return events.filter((e) => e.blockNumber >= f.fromBlock && e.blockNumber <= f.toBlock);
+      },
+    };
+    return { p: p as unknown as Provider, asked };
+  };
+  const quiet = () => {};
 
   it("counts proofs and lists chases newest first, per player", async () => {
-    const idx = new StatsIndexer(contract, provider, 0);
+    const idx = new StatsIndexer(contract, new EventArchive(node(8).p, QUARRY, 0, undefined, undefined, 2, quiet));
     const s = await idx.update();
     expect(s).toMatchObject({ chases: 2, finished: 1, caught: 1, movesChecked: 2, proofsVerified: 2, block: 6 });
     expect(s.medianRoundSeconds).toBe(24);
@@ -93,9 +106,31 @@ describe("StatsIndexer", () => {
   });
 
   it("stays two blocks behind the head", async () => {
-    const idx = new StatsIndexer(contract, { ...provider, getBlockNumber: async () => 5 } as Provider, 0);
+    const idx = new StatsIndexer(contract, new EventArchive(node(5).p, QUARRY, 0, undefined, undefined, 2, quiet));
     expect((await idx.update()).block).toBe(3);
     expect(idx.list({ quarry: A })[0].outcome).toBe(0);
+  });
+
+  it("reads blocks the main RPC has pruned from the fallback, in small ranges", async () => {
+    const main = node(11_000, 1_500);
+    const fallback = node(11_000);
+    const archive = new EventArchive(main.p, QUARRY, 0, undefined, fallback.p, 2, quiet);
+    await archive.update();
+    expect(archive.of(1n).length).toBe(5);
+    expect(fallback.asked[0]).toEqual([0, 99]);
+    expect(fallback.asked.every(([a, b]) => b - a < 100)).toBe(true);
+  }, 30_000);
+
+  it("keeps what it read on disk, so a restart has the old chases", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "quarry-")), "events.json");
+    await new EventArchive(node(8).p, QUARRY, 0, file, undefined, 2, quiet).update();
+    // the node has since forgotten everything, and there is no fallback
+    const later = new StatsIndexer(
+      contract,
+      new EventArchive(node(10_000, 500).p, QUARRY, 0, file, undefined, 2, quiet),
+    );
+    expect((await later.update()).chases).toBe(2);
+    expect(later.list({ quarry: A })[0].routeLegal).toBe(true);
   });
 });
 

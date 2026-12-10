@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchArchived } from "../lib/api";
 import { HEATH, type Trail } from "@quarry/core";
 import {
   isPruned,
@@ -53,7 +54,7 @@ export function useHunt(account: Account, id: bigint) {
 
   const refresh = useCallback(async () => {
     const m = await readMatch(readOnlyQuarry, id);
-    const history = await readHistory(readOnlyQuarry, id, START, NET.fromBlock);
+    const history = await readHistory(readOnlyQuarry, id, START, NET.fromBlock, (await fetchArchived(id)) ?? undefined);
     if (m.hounds.toLowerCase() === account.address.toLowerCase()) {
       const sealed = history.rounds.filter((r) => r.sniffHandle && !sniffs.current.has(r.round));
       if (sealed.length) {

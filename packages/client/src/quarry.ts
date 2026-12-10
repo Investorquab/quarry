@@ -130,20 +130,47 @@ export async function getLogsKept(provider: Provider, filter: Filter & { fromBlo
   }
 }
 
-/** Rebuild a match's public history from its events. */
+/** A contract event as the service keeps it on disk, with its block's time. */
+export interface ArchivedLog {
+  blockNumber: number;
+  transactionHash: string;
+  index: number;
+  topics: string[];
+  data: string;
+  time?: number;
+}
+
+/** Events of one chase from an archive, and the first block the archive hasn't read yet. */
+export interface Archived {
+  logs: ArchivedLog[];
+  next: number;
+}
+
+/**
+ * Rebuild a match's public history from its events. With `archived`, the chain is only asked for
+ * blocks the archive hasn't read, so a chase older than a pruning node's window still comes back whole.
+ */
 export async function readHistory(
   c: Contract,
   id: bigint,
   start: [number, number, number],
   fromBlock = 0,
+  archived?: Archived,
 ): Promise<MatchHistory> {
   // one query for every event of this chase: each event has the chase number as its first indexed topic
   const provider = (c.runner as { provider?: Provider } | null)?.provider ?? (c.runner as unknown as Provider);
-  const logs = await getLogsKept(provider, {
+  const fresh = await getLogsKept(provider, {
     address: await c.getAddress(),
     topics: [null, zeroPadValue(toBeHex(id), 32)],
-    fromBlock,
+    fromBlock: Math.max(fromBlock, archived?.next ?? 0),
   });
+  const seen = new Set<string>();
+  const logs = [...(archived?.logs ?? []), ...fresh]
+    .filter((l) => {
+      const k = `${l.transactionHash}:${l.index}`;
+      return seen.has(k) ? false : (seen.add(k), true);
+    })
+    .sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index);
   const parsed = logs.flatMap((l) => {
     const e = c.interface.parseLog(l);
     return e ? [{ name: e.name, args: e.args, blockNumber: l.blockNumber, transactionHash: l.transactionHash }] : [];

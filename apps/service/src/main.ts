@@ -6,7 +6,8 @@ import { Drip, DripLimiter } from "./drip.js";
 import { createFhe } from "./fhe.js";
 import { House } from "./house.js";
 import { makeServer } from "./server.js";
-import { StatsIndexer } from "./stats.js";
+import { HEAD_LAG, StatsIndexer } from "./stats.js";
+import { EventArchive } from "./archive.js";
 import { PackStore } from "./packs.js";
 
 async function loop(name: string, ms: number, f: () => Promise<unknown>) {
@@ -53,7 +54,16 @@ async function main() {
     settleGraceS: cfg.net.name === "localhost" ? 3 : undefined,
     packs,
   });
-  const stats = new StatsIndexer(contract, provider, cfg.net.fromBlock, cfg.net.name === "localhost" ? 0 : undefined);
+  // every contract event, kept on disk: public RPCs forget logs after a day and a half
+  const archive = new EventArchive(
+    provider,
+    cfg.quarry,
+    cfg.net.fromBlock,
+    `${cfg.dataDir}/events-${cfg.net.name}-${cfg.quarry.toLowerCase()}.json`,
+    cfg.archiveRpcUrl ? new JsonRpcProvider(cfg.archiveRpcUrl, undefined, { staticNetwork: true }) : undefined,
+    cfg.net.name === "localhost" ? 0 : HEAD_LAG,
+  );
+  const stats = new StatsIndexer(contract, archive);
   const drip = new Drip(
     dripWallet,
     new DripLimiter(cfg.dripAmount, cfg.dripDailyCap, Date.now, cfg.dripPerIp),
@@ -63,6 +73,7 @@ async function main() {
   const server = makeServer({
     drip,
     stats,
+    archive,
     corsOrigin: cfg.corsOrigin,
     trustProxy: cfg.trustProxy,
     house: house.address,

@@ -1,5 +1,5 @@
-import type { Contract, EventLog, Log, Provider } from "ethers";
-import { isPruned, keptFrom } from "@quarry/client";
+import type { Contract, Result } from "ethers";
+import type { EventArchive } from "./archive.js";
 
 /** Live counts from contract events: the proof numbers on the landing page. */
 export interface Stats {
@@ -39,12 +39,15 @@ export interface ChaseSummary {
 
 const OUTCOME_ESCAPED = 1;
 const OUTCOME_CAUGHT = 2;
-const CHUNK = 9_000;
 /** Blocks to stay behind the head on a public RPC, where load-balanced nodes can lag. */
 export const HEAD_LAG = 2;
 
-function isEventLog(l: Log | EventLog): l is EventLog {
-  return "args" in l;
+/** An archived event, decoded. */
+interface Ev {
+  eventName: string;
+  args: Result;
+  blockNumber: number;
+  time: number;
 }
 
 export function median(xs: number[]): number | null {
@@ -55,8 +58,8 @@ export function median(xs: number[]): number | null {
 }
 
 export class StatsIndexer {
-  private next: number;
-  private blockTime = new Map<number, number>();
+  /** How many of the archive's events are counted. */
+  private seen = 0;
   private moveTime = new Map<string, number>();
   private roundSeconds: number[] = [];
   private chases = new Map<string, ChaseSummary>();
@@ -77,47 +80,21 @@ export class StatsIndexer {
 
   constructor(
     readonly contract: Contract,
-    readonly provider: Provider,
-    fromBlock: number,
-    /** 0 on a local node, which only makes a block when a transaction arrives. */
-    readonly headLag = HEAD_LAG,
-  ) {
-    this.next = fromBlock;
-  }
+    readonly archive: EventArchive,
+  ) {}
 
-  private async time(block: number): Promise<number> {
-    let t = this.blockTime.get(block);
-    if (t === undefined) {
-      t = (await this.provider.getBlock(block))?.timestamp ?? 0;
-      this.blockTime.set(block, t);
-    }
-    return t;
-  }
-
-  /** Read new events since the last call, in chunks public RPCs accept. */
+  /** Archive new blocks, then count every event not counted yet. */
   async update(): Promise<Stats> {
-    // Stay a few blocks behind the head: load-balanced RPCs can answer from a node that lags.
-    const head = (await this.provider.getBlockNumber()) - this.headLag;
-    while (this.next <= head) {
-      const to = Math.min(head, this.next + CHUNK);
-      let logs: EventLog[];
-      try {
-        logs = (await this.contract.queryFilter("*", this.next, to)).filter(isEventLog);
-      } catch (e) {
-        // a pruning node no longer has these blocks: carry on from the oldest one it keeps
-        if (!isPruned(e)) throw e;
-        const kept = await keptFrom(this.provider, this.next);
-        if (kept <= this.next) throw e;
-        this.next = kept;
-        continue;
-      }
-      logs.sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index);
-      for (const e of logs) await this.apply(e);
-      this.next = to + 1;
+    await this.archive.update();
+    const logs = this.archive.logs;
+    for (; this.seen < logs.length; this.seen++) {
+      const l = logs[this.seen];
+      const e = this.contract.interface.parseLog(l);
+      if (e) this.apply({ eventName: e.name, args: e.args, blockNumber: l.blockNumber, time: l.time ?? 0 });
     }
     this.stats.medianRoundSeconds = median(this.roundSeconds.slice(-200));
     this.stats.updatedAt = Date.now();
-    this.stats.block = head;
+    this.stats.block = this.archive.next - 1;
     return this.stats;
   }
 
@@ -133,7 +110,7 @@ export class StatsIndexer {
     return all.reverse().slice(0, Math.min(opts.limit ?? 50, 200));
   }
 
-  private async apply(e: EventLog) {
+  private apply(e: Ev) {
     const s = this.stats;
     switch (e.eventName) {
       case "MatchCreated":
@@ -142,7 +119,7 @@ export class StatsIndexer {
           id: String(e.args.matchId),
           quarry: String(e.args.quarry).toLowerCase(),
           hounds: String(e.args.hounds).toLowerCase(),
-          startedAt: await this.time(e.blockNumber),
+          startedAt: e.time,
           rounds: 0,
           outcome: 0,
         });
@@ -151,14 +128,14 @@ export class StatsIndexer {
         s.movesChecked += e.args.dashed ? 2 : 1;
         const c = this.chases.get(String(e.args.matchId));
         if (c) c.rounds = Math.max(c.rounds, Number(e.args.round));
-        this.moveTime.set(`${e.args.matchId}:${e.args.round}`, await this.time(e.blockNumber));
+        this.moveTime.set(`${e.args.matchId}:${e.args.round}`, e.time);
         break;
       }
       case "RoundSettled": {
         s.roundsSettled++;
         s.proofsVerified++;
         const moved = this.moveTime.get(`${e.args.matchId}:${e.args.round}`);
-        if (moved !== undefined) this.roundSeconds.push((await this.time(e.blockNumber)) - moved);
+        if (moved !== undefined) this.roundSeconds.push(e.time - moved);
         break;
       }
       case "MatchEnded": {
@@ -166,7 +143,7 @@ export class StatsIndexer {
         const c = this.chases.get(String(e.args.matchId));
         if (c) {
           c.outcome = Number(e.args.outcome);
-          c.endedAt = await this.time(e.blockNumber);
+          c.endedAt = e.time;
         }
         if (Number(e.args.outcome) === OUTCOME_ESCAPED) s.escaped++;
         if (Number(e.args.outcome) === OUTCOME_CAUGHT) s.caught++;
