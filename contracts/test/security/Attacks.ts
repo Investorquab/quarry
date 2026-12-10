@@ -130,7 +130,9 @@ describe("Security: attacks on the contracts", function () {
       const ctx = await deployQuarry();
       const p = await Play.start(ctx);
       await p.move(Dir.N);
-      await expect(p.decryptRoute()).to.be.rejected;
+      let refused = false;
+      await p.decryptRoute().catch(() => (refused = true));
+      expect(refused).to.eq(true);
     });
 
     it("a sniff answer is for the hound controller only", async function () {
