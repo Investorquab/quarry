@@ -5,6 +5,7 @@ import { HEATH, label } from "@quarry/core";
 import { NO_SNIFF, Outcome, readHistory, readMatch, type MatchHistory, type MatchState } from "@quarry/client";
 import { IsoBoard } from "../components/IsoBoard";
 import { BackLink } from "../components/BackLink";
+import { Loading } from "../components/Slow";
 import { FindQuarry } from "../components/FindQuarry";
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
@@ -83,8 +84,23 @@ export function Chase() {
     if (route && drawn >= last) setPlaying(false);
   }, [route, drawn, last]);
 
-  if (error) return <main className="page">{error}</main>;
-  if (!m || !h) return <main className="page">Reading the chase from the chain…</main>;
+  if (error)
+    return (
+      <main className="page not-found">
+        <BackLink to="/chases">Chases</BackLink>
+        <h1>{error}</h1>
+        <div className="btn-row">
+          <Link className="primary big new-chase" to="/play">
+            Start a new chase
+          </Link>
+          <Link className="secondary" to="/chases">
+            See all chases
+          </Link>
+        </div>
+      </main>
+    );
+  if (!m || !h)
+    return <Loading text="Reading the chase from the chain…" back={<BackLink to="/chases">Chases</BackLink>} />;
 
   const stepRounds = h.route?.stepRounds ?? [];
   // the round of the step being drawn; the hounds stand where they did when it was taken

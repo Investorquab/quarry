@@ -10,6 +10,8 @@ import { play as sfx } from "../lib/sound";
 import { IsoBoard } from "../components/IsoBoard";
 import { TableBoard } from "../components/TableBoard";
 import { ClaimSeals } from "../components/Seals";
+import { BackLink } from "../components/BackLink";
+import { Slow } from "../components/Slow";
 import { SoundToggle } from "../components/Toggles";
 import { useChase } from "../game/useChase";
 import { aheadOf } from "../game/ahead";
@@ -573,14 +575,23 @@ function Game({ account }: { account: Account }) {
     <main className={`play${m ? " in-match" : ""}${ended ? " ended" : ""}`}>
       {view.matchId === undefined || !m ? (
         view.matchId !== undefined ? (
-          <section className="intro">
+          <section className="intro loading-chase">
+            <BackLink to="/">Home</BackLink>
             <p className="lede">Loading your chase…</p>
-            <p className="fine">
-              Reading it from the chain and decrypting your square.{" "}
-              <button className="linkish" onClick={leave}>
-                Start a new chase instead
+            <p className="fine">Reading it from the chain and decrypting your square. Only your browser can.</p>
+            {view.status.kind === "error" && <p className="bad">{view.status.text}</p>}
+            <Slow>
+              <p>
+                This is taking longer than usual. The network or Zama's relayer may be slow; it keeps trying on its own,
+                and your chase is safe on chain.
+              </p>
+              <button className="secondary" onClick={() => location.reload()}>
+                Try again
               </button>
-            </p>
+            </Slow>
+            <button className="primary big new-chase" onClick={leave}>
+              Start a new chase
+            </button>
           </section>
         ) : (
           <Rules
@@ -690,20 +701,20 @@ function Game({ account }: { account: Account }) {
                 )}
                 <div className="btn-row">
                   <button
-                    className="primary"
+                    className="primary big new-chase"
                     onClick={() => {
                       leave();
                       // a rematch keeps the same hounds: the house, or the same friend
                       void start(m.hounds.toLowerCase() === house?.toLowerCase() ? undefined : m.hounds);
                     }}
                   >
-                    Play again
+                    Start a new chase
                   </button>
                   <Link className="secondary" to={`/chase/${m.id}`}>
                     Replay
                   </Link>
                 </div>
-                <ClaimSeals m={m} account={account} />
+                <ClaimSeals m={m} account={account} house={house} />
                 {history && <ShareResult m={m} history={history} />}
               </div>
             )}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Contract, ZeroHash, type ContractRunner } from "ethers";
 import { Decryptor, Outcome, SEALS_ABI, type MatchState } from "@quarry/client";
 import type { Account } from "../lib/account";
@@ -34,10 +35,13 @@ type ClaimState =
  * After a chase whose route the contract checked: claim the hidden prize. The amount is drawn on chain
  * with encrypted randomness and only the player can read it.
  */
-export function ClaimSeals({ m, account }: { m: MatchState; account: Account }) {
+export function ClaimSeals({ m, account, house }: { m: MatchState; account: Account; house?: string }) {
   const [s, setS] = useState<ClaimState>({ kind: "checking" });
+  // only chases against the house hounds pay: a friend running the hounds could just let you escape
   const eligible =
     !!NET.seals &&
+    !!house &&
+    m.hounds.toLowerCase() === house.toLowerCase() &&
     m.routeChecked &&
     m.routeLegal &&
     (m.outcome === Outcome.Escaped || m.outcome === Outcome.Caught) &&
@@ -79,11 +83,17 @@ export function ClaimSeals({ m, account }: { m: MatchState; account: Account }) 
           <>
             <strong>{s.amount !== undefined ? `You won ${seals(s.amount)}` : "Seals claimed"}</strong>
             <p className="fine">Only you can see this number. It was drawn on chain, encrypted.</p>
+            <Link className="fine" to={`/player/${account.address}#seals`}>
+              See all your seals on your profile
+            </Link>
           </>
         ) : s.kind === "claimed" ? (
           <>
             <strong>Seals claimed</strong>
-            <p className="fine">See how many you hold on your profile. Only you can.</p>
+            <p className="fine">Only you can see how many you hold.</p>
+            <Link className="fine" to={`/player/${account.address}#seals`}>
+              See your seals on your profile
+            </Link>
           </>
         ) : (
           <>
@@ -108,6 +118,10 @@ export function SealBalance({ account }: { account: Account }) {
   const [n, setN] = useState<bigint>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // arriving from "see your seals": bring the balance into view
+  useEffect(() => {
+    if (location.hash === "#seals") document.getElementById("seals")?.scrollIntoView({ block: "center" });
+  }, []);
   if (!NET.seals) return null;
   const open = async () => {
     try {
@@ -122,7 +136,7 @@ export function SealBalance({ account }: { account: Account }) {
     }
   };
   return (
-    <div className="seal-balance panel-in">
+    <div className="seal-balance panel-in" id="seals">
       <SealIcon />
       <div>
         <strong>{n === undefined ? "Royal Seals" : seals(n)}</strong>

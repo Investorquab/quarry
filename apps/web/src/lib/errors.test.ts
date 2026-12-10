@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Interface } from "ethers";
-import { QUARRY_ABI } from "@quarry/client";
+import { QUARRY_ABI, SEALS_ABI } from "@quarry/client";
 import { friendly } from "./errors";
 
 describe("friendly", () => {
@@ -9,6 +9,17 @@ describe("friendly", () => {
   });
   it("blames the relayer, not the player, when it is down", () => {
     expect(friendly(new Error("RelayerV2ResponseApiError: relayer returned 500"))).toMatch(/Zama relayer/);
+  });
+  it("says the network is unreachable, without blaming the relayer, when a request can't get out", () => {
+    for (const e of [
+      new TypeError("Failed to fetch"),
+      { code: "NETWORK_ERROR", shortMessage: "network error" },
+      new Error("fetch failed"),
+    ])
+      expect(friendly(e)).toMatch(/Can't reach the network/);
+  });
+  it("explains the Royal Seals contract's refusals too", () => {
+    expect(friendly({ data: new Interface(SEALS_ABI).encodeErrorResult("NoPrize", [3]) })).toMatch(/pays no seals/);
   });
   it("keeps other messages short", () => {
     expect(friendly(new Error("x".repeat(500))).length).toBe(220);

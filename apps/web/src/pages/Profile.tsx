@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { BackLink } from "../components/BackLink";
+import { Loading } from "../components/Slow";
 import { SealBalance } from "../components/Seals";
 import { isAddress } from "ethers";
 import { HEATH } from "@quarry/core";
@@ -136,8 +137,21 @@ export function Profile() {
         </p>
       </main>
     );
-  if (d === undefined) return <main className="page">Loading the player…</main>;
-  if (d === null) return <main className="page">This player can&apos;t be loaded right now.</main>;
+  if (d === undefined)
+    return <Loading text="Loading the player…" back={<BackLink to="/leaders">Leaderboard</BackLink>} />;
+  if (d === null)
+    return (
+      <main className="page not-found">
+        <BackLink to="/leaders">Leaderboard</BackLink>
+        <h1>This player can&apos;t be loaded right now.</h1>
+        <p>The game server may be busy. Your chases are safe on chain.</p>
+        <div className="btn-row">
+          <button className="secondary" onClick={() => location.reload()}>
+            Try again
+          </button>
+        </div>
+      </main>
+    );
 
   const house = d.house?.toLowerCase();
   const vsHouse = d.hid.filter((c) => !house || !c.hounds || c.hounds === house);

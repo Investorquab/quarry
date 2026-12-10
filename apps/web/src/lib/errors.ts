@@ -1,7 +1,8 @@
 import { Interface } from "ethers";
-import { QUARRY_ABI } from "@quarry/client";
+import { QUARRY_ABI, SEALS_ABI } from "@quarry/client";
 
 const QUARRY = new Interface(QUARRY_ABI);
+const SEALS = new Interface(SEALS_ABI);
 
 /** The contract's own reasons, in plain words. */
 const REASONS: Record<string, string> = {
@@ -14,6 +15,11 @@ const REASONS: Record<string, string> = {
   NoHouse: "The house hounds aren't set up on this contract.",
   NotTimedOut: "It isn't past the turn timer yet.",
   AlreadyChecked: "This chase's route was already published.",
+  // Royal Seals
+  NotFinished: "That chase isn't over yet.",
+  RouteNotChecked: "The chase's route hasn't been checked yet. It is published a few seconds after the end.",
+  NoPrize: "This chase pays no seals: only chases against the house hounds that end in an escape or a catch do.",
+  AlreadyClaimed: "The seals for this chase were already claimed.",
 };
 
 /** Find revert data anywhere in an ethers error (it nests it differently per provider). */
@@ -37,11 +43,15 @@ function revertData(e: unknown): string | undefined {
 export function contractError(e: unknown): string | undefined {
   const data = revertData(e);
   if (!data) return undefined;
-  try {
-    return QUARRY.parseError(data)?.name;
-  } catch {
-    return undefined;
+  for (const iface of [QUARRY, SEALS]) {
+    try {
+      const name = iface.parseError(data)?.name;
+      if (name) return name;
+    } catch {
+      // not one of this contract's errors
+    }
   }
+  return undefined;
 }
 
 /** The wallet's own words, from deep inside an error ethers could not read ("could not coalesce error"). */
@@ -75,7 +85,16 @@ export function friendly(e: unknown): string {
   }
   if (/insufficient funds/i.test(msg)) return "Out of test gas. Asking the faucet for more; try again in a moment.";
   if (/user rejected|user denied|rejected the request/i.test(msg)) return "You cancelled it in your wallet.";
-  if (/relayer|gateway|fetch failed|Failed to fetch/i.test(msg))
+  if (/relayer|gateway/i.test(msg))
     return "The Zama relayer did not answer. It retries on its own; if it persists, the testnet relayer may be down.";
+  const code = (e as { code?: string } | undefined)?.code;
+  if (
+    code === "NETWORK_ERROR" ||
+    code === "TIMEOUT" ||
+    /fetch failed|failed to fetch|networkerror|load failed|network changed|could not detect network|ERR_CONNECTION|ECONNREFUSED/i.test(
+      msg,
+    )
+  )
+    return "Can't reach the network right now. Check your connection, then try again: nothing was lost.";
   return msg.slice(0, 220);
 }

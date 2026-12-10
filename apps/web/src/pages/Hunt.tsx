@@ -1,9 +1,11 @@
+import { ZeroAddress } from "ethers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { HEATH, HOUNDS, distances, isLegalHoundMove, label, openCells, planHoundTurn } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, readMatch, type MatchState } from "@quarry/client";
 import { TableBoard } from "../components/TableBoard";
 import { BackLink } from "../components/BackLink";
+import { Loading } from "../components/Slow";
 import { useAccount, type Account } from "../lib/account";
 import { readOnlyQuarry } from "../lib/chain";
 import { myHunts, useHunt } from "../game/useHunt";
@@ -162,11 +164,36 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
     [myTurn, m, plan, sel],
   );
 
-  if (view.error && !m) return <main className="page">{view.error}</main>;
-  if (!m || !plan) return <main className="page">Reading the chase from the chain…</main>;
+  if (view.error && !m)
+    return (
+      <main className="page not-found">
+        <BackLink to="/hunt">Challenges</BackLink>
+        <h1>{view.error}</h1>
+        <div className="btn-row">
+          <Link className="primary big" to="/hunt">
+            Back to your challenges
+          </Link>
+        </div>
+      </main>
+    );
+  if (!m || !plan)
+    return <Loading text="Reading the chase from the chain…" back={<BackLink to="/hunt">Challenges</BackLink>} />;
+  if (m.quarry === ZeroAddress)
+    return (
+      <main className="page not-found">
+        <BackLink to="/hunt">Challenges</BackLink>
+        <h1>There is no chase #{m.id.toString()} yet.</h1>
+        <div className="btn-row">
+          <Link className="primary big" to="/hunt">
+            Back to your challenges
+          </Link>
+        </div>
+      </main>
+    );
   if (!mine)
     return (
       <main className="page">
+        <BackLink to="/hunt">Challenges</BackLink>
         <h1>Chase #{m.id.toString()}</h1>
         <p>
           You aren&apos;t the hounds in this chase. <Link to={`/chase/${m.id}`}>Watch the replay</Link> instead.

@@ -70,7 +70,7 @@ function AccountChip() {
       </summary>
       <div className="chip-menu">
         <Link className="profile-link" to={`/player/${address}`} onClick={() => ref.current?.removeAttribute("open")}>
-          My profile and challenges
+          My profile, seals and challenges
         </Link>
         {kind === "guest" ? (
           <>

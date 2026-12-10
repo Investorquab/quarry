@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BackLink } from "../components/BackLink";
+import { Loading } from "../components/Slow";
 import { connectWallet, hasWallet, useAccount, type Account } from "../lib/account";
 import { displayName, joinPack, newPackId, startPack, usePack } from "../lib/pack";
 import { STANDING_TEXT } from "../components/PackPanel";
@@ -109,10 +110,11 @@ function Lobby({ account, id }: { account: Account; id: string }) {
     if (pack?.startedAt && me && !pack.finishedAt) navigate("/play");
   }, [pack?.startedAt, pack?.finishedAt, me, navigate]);
 
-  if (pack === undefined) return <main className="page">Looking for the pack…</main>;
+  if (pack === undefined) return <Loading text="Looking for the pack…" back={<BackLink to="/pack">Packs</BackLink>} />;
   if (pack === null)
     return (
-      <main className="page">
+      <main className="page not-found">
+        <BackLink to="/pack">Packs</BackLink>
         <h1>No pack {id}</h1>
         <p>
           Check the code, or <Link to="/pack">make a new pack</Link>.
