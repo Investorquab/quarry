@@ -11,7 +11,8 @@ import {Quarry} from "./Quarry.sol";
 ///         route the contract checked earns its Quarry a hidden number of seals: drawn on chain with
 ///         encrypted randomness, so nobody but the player learns how many they won or hold.
 ///         An escape draws from a far higher range than a catch. A chase that ended by timeout earns
-///         nothing, and each chase pays once.
+///         nothing, and each chase pays once. Only chases against the house hounds pay: when a player
+///         or a friend runs the hounds, they could simply let the Quarry escape.
 /// @dev Anyone may call `claim`: it reads the result from the Quarry contract and always pays the
 ///      chase's Quarry, so no server or owner decides who wins.
 contract RoyalSeals is ERC7984, ZamaEthereumConfig {
@@ -50,6 +51,8 @@ contract RoyalSeals is ERC7984, ZamaEthereumConfig {
         if (!m.routeChecked || !m.routeLegal) revert RouteNotChecked(matchId);
         bool escaped = m.outcome == Quarry.Outcome.Escaped;
         if (!escaped && m.outcome != Quarry.Outcome.Caught) revert NoPrize(matchId);
+        // the house hounds play to win; hounds run by the player or a friend could just let them escape
+        if (m.hounds != quarry.house() || m.quarry == m.hounds) revert NoPrize(matchId);
         if (claimed[matchId]) revert AlreadyClaimed(matchId);
         claimed[matchId] = true;
 
