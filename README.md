@@ -266,10 +266,11 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
   - timeouts;
   - route publishing: forged, twice, after a timeout;
   - a whole chase agrees with `@quarry/core`.
-- **76 unit tests** (Vitest):
+- **81 unit tests** (Vitest):
   - the rules and the hounds' AI;
   - client helpers, including the shuffled multi-move seal;
-  - the service: drip limits and reserve, leaderboard, settle grace, the house's moves, packs and names;
+  - the service: drip limits and reserve, leaderboard, settle grace, the house's moves, packs and names,
+    the event archive (pruned blocks, the fallback RPC, a restart);
   - the web app: the coach, error messages, the result card, pack rankings.
 
 ## Judge guide: five minutes
@@ -322,6 +323,10 @@ Settings are listed in [`apps/service/.env.example`](apps/service/.env.example).
 - One map for now.
 - A pack's round waits for its slowest player, up to 90 seconds, and the house pays one hound move per player each round.
 - Pack membership and names are kept by the service (in `DATA_DIR`, `data/` by default), not on chain.
+- Public Sepolia RPCs forget event logs after about a day and a half. The service keeps a copy of
+  every Quarry event in `DATA_DIR`, reading blocks the main RPC has already dropped from a fallback
+  (`ARCHIVE_RPC_URL`), so replays and the leaderboard keep every chase. The archive is a cache of
+  public events: anyone can rebuild it from an archive node, and live play never depends on it.
 
 ## License
 
