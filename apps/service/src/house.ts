@@ -72,6 +72,9 @@ const EARLY_CALLS = new Set(["move", "dash", "settleAndMove", "settleAndDash"]);
 /** Gas limit for an early hound turn, which can't be estimated before the move lands (Sepolia turns have needed over 1.1M). */
 const EARLY_GAS = 2_200_000n;
 
+/** Reads of a chase that a lagging node shows a turn behind, and the wait between them. */
+const LAG_READS = 8;
+const LAG_WAIT_MS = 400;
 /** How long an early hound turn keeps the turn to itself before the normal loop may take it. */
 const EARLY_CLAIM_MS = 30_000;
 
@@ -506,7 +509,16 @@ export class House {
     if (tx.to?.toLowerCase() !== (await this.o.contract.getAddress()).toLowerCase()) return "not this contract";
     const call = this.o.contract.interface.parseTransaction({ data: tx.data });
     if (!call || !EARLY_CALLS.has(call.name) || BigInt(call.args[0]) !== id) return "not a move";
-    const m = await readMatch(this.o.contract, id);
+    // a lagging node can still show the turn before this one: read again for a few seconds before
+    // leaving the turn to the slower loop
+    const settles0 = call.name.startsWith("settleAnd");
+    const ready = (x: MatchState) =>
+      x.phase === Phase.QuarryTurn || (settles0 && x.phase === Phase.Settling) || x.phase === Phase.Ended;
+    let m = await readMatch(this.o.contract, id);
+    for (let i = 0; i < LAG_READS && !ready(m); i++) {
+      await new Promise((r) => setTimeout(r, LAG_WAIT_MS));
+      m = await readMatch(this.o.contract, id);
+    }
     if (m.hounds.toLowerCase() !== this.o.house.toLowerCase()) return "not a house chase";
     if (tx.from.toLowerCase() !== m.quarry.toLowerCase()) return "not the player";
     const pack = this.packFor(id);
@@ -548,7 +560,11 @@ export class House {
     const key = `${id}:${round}:${Phase.HoundTurn}`;
     if (this.acted.has(key)) return "already acted";
 
-    const history = await readHistory(this.o.contract, id, this.starts!, this.o.fromBlock);
+    let history = await readHistory(this.o.contract, id, this.starts!, this.o.fromBlock);
+    for (let i = 0; i < LAG_READS && settling && !history.rounds.some((x) => x.round === m.round); i++) {
+      await new Promise((r) => setTimeout(r, LAG_WAIT_MS));
+      history = await readHistory(this.o.contract, id, this.starts!, this.o.fromBlock);
+    }
     if (settling) {
       const r = history.rounds.find((x) => x.round === m.round);
       if (!r) return "history behind";

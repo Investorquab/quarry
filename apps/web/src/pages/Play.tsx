@@ -8,6 +8,7 @@ import { ShareResult } from "../components/ShareResult";
 import { connectWallet, hasWallet, useAccount, type Account } from "../lib/account";
 import { play as sfx } from "../lib/sound";
 import { IsoBoard } from "../components/IsoBoard";
+import { TableBoard } from "../components/TableBoard";
 import { SoundToggle } from "../components/Toggles";
 import { useChase } from "../game/useChase";
 import { aheadOf } from "../game/ahead";
@@ -307,7 +308,7 @@ function Record({ history, stepRounds }: { history: MatchHistory; stepRounds: nu
   );
 }
 
-/** An arrow pointing up its button; the pad is turned to line up with the board's diagonals. */
+/** An arrow pointing up its button; north is up the board. */
 function Arrow() {
   return (
     <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
@@ -568,7 +569,7 @@ function Game({ account }: { account: Account }) {
     );
 
   return (
-    <main className={`play${m ? " in-match" : ""}`}>
+    <main className={`play${m ? " in-match" : ""}${ended ? " ended" : ""}`}>
       {view.matchId === undefined || !m ? (
         view.matchId !== undefined ? (
           <section className="intro">
@@ -632,8 +633,7 @@ function Game({ account }: { account: Account }) {
                   <small>{stamp === "caught" ? "A hound landed on you." : "The hounds never found you."}</small>
                 </button>
               )}
-              <IsoBoard
-                island="short"
+              <TableBoard
                 prowl={waiting && !ended}
                 map={HEATH}
                 hounds={hounds}

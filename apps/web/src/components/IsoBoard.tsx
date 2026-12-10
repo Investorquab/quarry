@@ -50,7 +50,7 @@ const onPhoneChange = (cb: () => void) => {
   m.addEventListener("change", cb);
   return () => m.removeEventListener("change", cb);
 };
-const usePhone = () =>
+export const usePhone = () =>
   useSyncExternalStore(
     onPhoneChange,
     () => matchMedia(PHONE).matches,
@@ -66,7 +66,7 @@ export function terrain(c: number): "g" | "y" | "w" {
   const k = (h >>> 7) % 10;
   return k < 2 ? "g" : k < 3 ? "y" : "w";
 }
-const rnd = (c: number, k = 0) => {
+export const rnd = (c: number, k = 0) => {
   const v = Math.sin(c * 12.9898 + k * 78.233 + 1.7) * 43758.5453;
   return v - Math.floor(v);
 };
@@ -89,7 +89,7 @@ function Block({ x, y, w, cls }: { x: number; y: number; w: number; cls: string 
   );
 }
 
-function Boulder({ x, y, r, moss = true }: { x: number; y: number; r: number; moss?: boolean }) {
+export function Boulder({ x, y, r, moss = true }: { x: number; y: number; r: number; moss?: boolean }) {
   return (
     <g className="boulder">
       <ellipse className="shade" cx={x} cy={y + 1} rx={r * 1.05} ry={r * 0.32} />
@@ -116,7 +116,7 @@ function Boulder({ x, y, r, moss = true }: { x: number; y: number; r: number; mo
   );
 }
 
-function Tree({ x, y, s }: { x: number; y: number; s: number }) {
+export function Tree({ x, y, s }: { x: number; y: number; s: number }) {
   return (
     <g className="tree">
       <ellipse className="shade" cx={x} cy={y + 2} rx={s * 0.9} ry={s * 0.3} />
@@ -132,7 +132,7 @@ function Tree({ x, y, s }: { x: number; y: number; s: number }) {
   );
 }
 
-function Gorse({ x, y, s, seed }: { x: number; y: number; s: number; seed: number }) {
+export function Gorse({ x, y, s, seed }: { x: number; y: number; s: number; seed: number }) {
   return (
     <g className="gorse">
       <ellipse className="shade" cx={x} cy={y + 1} rx={s * 0.9} ry={s * 0.28} />
@@ -153,7 +153,7 @@ function Gorse({ x, y, s, seed }: { x: number; y: number; s: number; seed: numbe
   );
 }
 
-function Flag({ x, y, n }: { x: number; y: number; n: number }) {
+export function Flag({ x, y, n }: { x: number; y: number; n: number }) {
   return (
     <g className={`flag fl${n}`} transform={`translate(${x},${y}) scale(${W / 90})`}>
       <ellipse className="shade" cx={0} cy={2} rx={12} ry={5} />
@@ -171,19 +171,25 @@ function Flag({ x, y, n }: { x: number; y: number; n: number }) {
   );
 }
 
-/** A piece that glides and hops from cell to cell (the Web Animations API, so painting order can change freely). */
-function Mover({ cell, children, className }: { cell: number; children: ReactNode; className?: string }) {
+/** A piece that glides and hops to (x, y) (the Web Animations API, so painting order can change freely). */
+export function Mover({
+  x: X,
+  y: Y,
+  children,
+  className,
+}: {
+  x: number;
+  y: number;
+  children: ReactNode;
+  className?: string;
+}) {
   const ref = useRef<SVGGElement>(null);
-  const last = useRef<number>(cell);
-  const X = px(cell);
-  const Y = py(cell);
+  const last = useRef({ x: X, y: Y });
   useLayoutEffect(() => {
-    const from = last.current;
-    last.current = cell;
+    const { x: fx, y: fy } = last.current;
+    last.current = { x: X, y: Y };
     const el = ref.current;
-    if (from === cell || !el?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const fx = px(from);
-    const fy = py(from);
+    if ((fx === X && fy === Y) || !el?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     el.animate(
       [
         { transform: `translate(${fx}px, ${fy}px)` },
@@ -192,7 +198,7 @@ function Mover({ cell, children, className }: { cell: number; children: ReactNod
       ],
       { duration: 460, easing: "cubic-bezier(.3,.7,.4,1)" },
     );
-  }, [cell, X, Y]);
+  }, [X, Y]);
   return (
     <g ref={ref} className={className} style={{ transform: `translate(${X}px, ${Y}px)` }}>
       {children}
@@ -514,7 +520,7 @@ export function IsoBoard(p: BoardProps) {
 
         <g className="pieces">
           {order.map((pc) => (
-            <Mover key={pc.key} cell={pc.cell} className={`piece ${pc.cls}`}>
+            <Mover key={pc.key} x={px(pc.cell)} y={py(pc.cell)} className={`piece ${pc.cls}`}>
               <title>{pc.title}</title>
               <g className="bob" style={{ animationDelay: `${-rnd(pc.cell, 9) * 3}s` }}>
                 <g transform={`scale(${k})`}>

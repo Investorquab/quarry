@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { HEATH, label } from "@quarry/core";
 import { NO_SNIFF, Outcome, readHistory, readMatch, type MatchHistory, type MatchState } from "@quarry/client";
 import { IsoBoard } from "../components/IsoBoard";
+import { BackLink } from "../components/BackLink";
 import { FindQuarry } from "../components/FindQuarry";
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
@@ -98,6 +99,7 @@ export function Chase() {
     <main className="play">
       <section className="board-col">
         <div className="board-head">
+          <BackLink to="/chases">Chases</BackLink>
           <h1>Chase #{m.id.toString()}</h1>
           <p className="sub">
             {outcomeLine(m)} · {h.rounds.filter((r) => r.caught !== undefined).length} rounds

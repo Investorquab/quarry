@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { HEATH, HOUNDS, distances, isLegalHoundMove, label, openCells, planHoundTurn } from "@quarry/core";
 import { NO_SNIFF, Outcome, Phase, readMatch, type MatchState } from "@quarry/client";
-import { IsoBoard } from "../components/IsoBoard";
+import { TableBoard } from "../components/TableBoard";
+import { BackLink } from "../components/BackLink";
 import { useAccount, type Account } from "../lib/account";
 import { readOnlyQuarry } from "../lib/chain";
 import { myHunts, useHunt } from "../game/useHunt";
@@ -187,6 +188,7 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
     <main className="play">
       <section className="board-col">
         <div className="board-head">
+          <BackLink to="/hunt">Challenges</BackLink>
           <h1>{m.phase === Phase.Ended ? "Hunt over" : `Round ${m.round} of ${HEATH.rounds}`}</h1>
         </div>
         <div className={`coach ${line.tone}`} role="status" aria-live="polite">
@@ -194,7 +196,7 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
           <span>{line.body}</span>
         </div>
         <div className="board">
-          <IsoBoard
+          <TableBoard
             map={HEATH}
             hounds={plan}
             possible={m.phase === Phase.Ended ? undefined : trail?.possible}

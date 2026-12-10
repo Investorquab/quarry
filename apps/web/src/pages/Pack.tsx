@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { connectWallet, hasWallet, useAccount, type Account } from "../lib/account";
 import { displayName, joinPack, newPackId, startPack, usePack } from "../lib/pack";
 import { STANDING_TEXT } from "../components/PackPanel";
@@ -140,6 +141,7 @@ function Lobby({ account, id }: { account: Account; id: string }) {
   return (
     <main className="page pack-page">
       <p className="kicker">Pack {pack.id}</p>
+      <BackLink to="/pack">Packs</BackLink>
       <h1>{pack.startedAt ? "The hunt is on" : "Waiting for the pack"}</h1>
       <ul className="pack-list">
         {Array.from({ length: pack.max }, (_, i) => {

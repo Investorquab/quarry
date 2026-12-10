@@ -67,13 +67,13 @@ export function isNotReady(e: unknown): boolean {
 }
 
 export async function retry<T>(f: () => Promise<T>, opts: { tries?: number; waitMs?: number } = {}): Promise<T> {
-  const tries = opts.tries ?? 30;
+  const tries = opts.tries ?? 60;
   for (let i = 1; ; i++) {
     try {
       return await f();
     } catch (e) {
       if (i >= tries || !isNotReady(e)) throw e;
-      await new Promise((r) => setTimeout(r, opts.waitMs ?? 2000));
+      await new Promise((r) => setTimeout(r, opts.waitMs ?? 800));
     }
   }
 }

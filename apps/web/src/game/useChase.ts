@@ -371,14 +371,17 @@ export function useChase(account: Account) {
   const start = useCallback(
     async (hunter?: string) => {
       try {
+        // the keys are only needed to read the den, so they load while the chase is being created
+        const keys = getFhe();
+        keys.catch(() => undefined);
         await ensureGas();
-        setStatus({ kind: "busy", text: "Loading the encryption keys…" });
-        await getFhe();
         setStatus({ kind: "busy", text: "Drawing your den with on-chain randomness…" });
         const c = contractRef.current;
         const rc = await confirm(await send(c, "createMatch", hunter ?? ZeroAddress));
         const ev = rc.logs.map((l) => c.interface.parseLog(l)).find((e) => e?.name === "MatchCreated");
         const id: bigint = ev!.args.matchId;
+        fromBlockRef.current.set(id, rc.blockNumber);
+        await keys;
         localStorage.setItem(matchKey(walletRef.current.address), id.toString());
         clearRef.current.clear();
         setStatus({
@@ -397,9 +400,9 @@ export function useChase(account: Account) {
           history: undefined,
           trail: undefined,
         });
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < 60; i++) {
           if (await refresh(id)) break;
-          await new Promise((r) => setTimeout(r, 1500));
+          await new Promise((r) => setTimeout(r, 800));
         }
         setStatus({ kind: "idle" });
       } catch (e) {

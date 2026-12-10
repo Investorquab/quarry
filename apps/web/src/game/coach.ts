@@ -127,7 +127,7 @@ export function coach({ m, history, at, possible, dashing, planned, friend }: Co
     title: "Your move.",
     body:
       possible !== undefined
-        ? `The pink striped squares are everywhere the hounds think you could be (${possible}). Stay where they least expect you.`
+        ? `The pink squares are everywhere the hounds think you could be (${possible}). Stay where they least expect you.`
         : "Stay away from the hounds.",
   };
 }

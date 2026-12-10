@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
+import { BackLink } from "../components/BackLink";
 import { isAddress } from "ethers";
 import { HEATH } from "@quarry/core";
 import { Outcome } from "@quarry/client";
@@ -148,6 +149,7 @@ export function Profile() {
 
   return (
     <main className="page profile">
+      <BackLink to="/leaders">Leaderboard</BackLink>
       <div className="profile-card">
         <div className="avatar" aria-hidden="true">
           <PieceIcon kind="fox" size={128} />
