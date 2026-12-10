@@ -73,6 +73,17 @@ async function main() {
     cfg.dripReserve,
   );
 
+  // health is public and unauthenticated: read the balance at most every 15 s, not once per request
+  let balance: { at: number; value: Promise<string> } | undefined;
+  const houseBalance = () => {
+    if (!balance || Date.now() - balance.at > 15_000) {
+      const value = provider.getBalance(house.address).then(formatEther);
+      balance = { at: Date.now(), value };
+      value.catch(() => (balance = undefined));
+    }
+    return balance.value;
+  };
+
   const server = makeServer({
     drip,
     stats,
@@ -106,7 +117,7 @@ async function main() {
       chain: cfg.net.name,
       quarry: cfg.quarry,
       house: house.address,
-      houseBalance: formatEther(await provider.getBalance(house.address)),
+      houseBalance: await houseBalance(),
       statsBlock: stats.stats.block,
     }),
   });
