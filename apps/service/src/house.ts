@@ -69,6 +69,8 @@ const PACK_LOBBY_MS = 10 * 60_000;
 
 /** The player calls that can start a hounds' turn. */
 const EARLY_CALLS = new Set(["move", "dash", "settleAndMove", "settleAndDash"]);
+/** Announced moves looked up at once; more are left to the normal loop. */
+const EARLY_MAX_BUSY = 8;
 /** Gas limit for an early hound turn, which can't be estimated before the move lands (Sepolia turns have needed over 1.1M). */
 const EARLY_GAS = 2_200_000n;
 
@@ -143,6 +145,8 @@ export class House {
   lastTick = Date.now();
   private starts?: [number, number, number];
   private earlyDone = new Set<string>();
+  /** Early turns still looking up their move: each can poll the RPC for seconds, so few at a time. */
+  private earlyBusy = 0;
   /**
    * The hounds' next squares as soon as an early turn is planned, by chase: the player's screen
    * can show them moving before the block lands. They become public on chain anyway.
@@ -478,7 +482,18 @@ export class House {
   async early(id: bigint, hash: string, raw?: string): Promise<string> {
     const t0 = Date.now();
     if (this.earlyDone.has(`${id}:${hash}`)) return "seen";
+    if (this.earlyBusy >= EARLY_MAX_BUSY) return "busy"; // the normal loop still takes the turn
     this.earlyDone.add(`${id}:${hash}`);
+    if (this.earlyDone.size > 2_000) this.earlyDone.delete(this.earlyDone.values().next().value!);
+    this.earlyBusy++;
+    try {
+      return await this.earlyTurn(id, hash, raw, t0);
+    } finally {
+      this.earlyBusy--;
+    }
+  }
+
+  private async earlyTurn(id: bigint, hash: string, raw: string | undefined, t0: number): Promise<string> {
     const p = this.o.provider;
     let tx: { from: string; to: string | null; data: string; blockNumber: number | null } | null = null;
     if (raw) {
