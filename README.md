@@ -17,7 +17,7 @@ chase ends, your whole route is published with a decryption proof and re-checked
 | **Contract (Sepolia)**     | [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)                  |
 | **Royal Seals (ERC-7984)** | [`0xE11a56b37c44EAEfa4B4C68CC6E8d56877949800`](https://sepolia.etherscan.io/address/0xE11a56b37c44EAEfa4B4C68CC6E8d56877949800)                  |
 | **Source**                 | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol), [`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol)                       |
-| **Tests**                  | 80 contract tests on the FHEVM mock, 84 unit tests, run on every push                                                                            |
+| **Tests**                  | 94 contract tests on the FHEVM mock, 96 unit tests, run on every push                                                                            |
 
 ![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
 
@@ -115,12 +115,15 @@ Finish a chase and the contract has checked your route, and you can claim **Roya
   escape, 1 to 8 for a catch. Only you can decrypt what you won and what you hold; everyone else sees
   an encrypted number.
 - **Nobody decides who wins.** Anyone can call `claim(chaseId)`. The token reads the result from the
-  Quarry contract and pays the chase's player, once, and only if the chase ended in an escape or a
-  catch with its route published and checked. A chase that ended by timeout pays nothing.
+  Quarry contract and pays the chase's player, once, and only if the chase was against the house
+  hounds and ended in an escape or a catch with its route published and checked. A chase that ended
+  by timeout pays nothing, and so does one where you or a friend ran the hounds: they could simply
+  let you escape.
 - **Seals move in secret too.** `confidentialTransfer` sends an encrypted amount; a transfer larger
   than your balance sends nothing, and the chain can't tell it apart from a real one.
 
-Claim from the end-of-chase screen; your profile shows your balance, opened in your browser only.
+Claim from the end-of-chase screen. Your balance is on your profile (account menu, then "My profile,
+seals and challenges"), opened in your browser only.
 
 ## What is hidden from whom
 
@@ -259,13 +262,12 @@ hound player could: the sniff answers. It can't read your square, and it can't i
 because the contract needs the KMS signatures. If either side stalls past the 15-minute turn timeout,
 anyone can end the chase against it.
 
-We reviewed the contract, the service and the web app before submission. Fixes from that review:
+We attacked our own build before submission: the contracts, the API, the web app under a failing
+network, and a tampered server. [`audit.md`](audit.md) lists the 10 issues we found, how we exploited
+each one, the fixes, how we attacked them again, what we did not test and the risks we accept. The
+attacks stay in the test suites (`contracts/test/security/`, `apps/service/test/security/`).
 
-- the gas drip keeps a reserve so it can never drain the hounds' key;
-- the per-network drip limit reads the client IP from our own proxy;
-- the leaderboard ranks hiders on house chases only.
-
-The contract has not been audited by a third party.
+Quarry has been internally audited only, not by a third party.
 
 ## Tests
 
@@ -273,7 +275,7 @@ The contract has not been audited by a third party.
 pnpm check   # build, lint, typecheck and every test; runs in CI on every push
 ```
 
-- **80 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
+- **94 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
   - moves: every direction, edges, walls, stepping onto a hound;
   - equal HCU cost for every direction, legal or not;
   - dashes;
@@ -286,12 +288,17 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
   - route publishing: forged, twice, after a timeout;
   - a whole chase agrees with `@quarry/core`;
   - Royal Seals: payout ranges, only the player can read the amount, one claim per chase, no prize
-    for a timeout or an unchecked route, confidential transfers, an overdrawn transfer sends nothing.
-- **84 unit tests** (Vitest):
+    for a timeout, an unchecked route or hounds the player ran, confidential transfers, an overdrawn
+    transfer sends nothing;
+  - the audit's attacks: borrowed or replayed encrypted inputs, replayed KMS proofs, reading the fox
+    as the hounds, acting on a finished chase.
+- **96 unit tests** (Vitest):
   - the rules and the hounds' AI;
   - client helpers, including the shuffled multi-move seal;
   - the service: drip limits and reserve, leaderboard, settle grace, the house's moves, packs and names,
     the event archive (pruned blocks, fallback RPCs, retrying skipped blocks, a restart);
+  - the audit's API attacks: request floods, spoofed proxy headers, oversized bodies;
+  - an archived history that disagrees with the contract is refused;
   - the web app: the coach, error messages, the result card, pack rankings.
 
 ## Judge guide: five minutes
