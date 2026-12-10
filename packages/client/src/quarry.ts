@@ -278,3 +278,27 @@ export function trailFrom(map: GameMap, history: MatchHistory, sniffs: ReadonlyM
   }
   return trail;
 }
+
+/**
+ * Where a chase's history disagrees with the contract's own state. A history rebuilt from our
+ * server's archive (for chases older than the RPC keeps) is only shown if this is empty, so a
+ * tampered archive can't put a different ending or route check on an old chase.
+ */
+export function disagreements(h: MatchHistory, m: MatchState, stepRounds: number[]): string[] {
+  const out: string[] = [];
+  if (h.created && h.created.quarry.toLowerCase() !== m.quarry.toLowerCase()) out.push("player");
+  if (h.created && h.created.hounds.toLowerCase() !== m.hounds.toLowerCase()) out.push("hounds");
+  if (m.phase === Phase.Ended) {
+    if (!h.ended) out.push("missing end");
+    else if (h.ended.outcome !== m.outcome || h.ended.round !== m.round) out.push("ending");
+  } else if (h.ended) out.push("ended early");
+  if (m.routeChecked) {
+    if (!h.route) out.push("missing route");
+    else {
+      if (h.route.legal !== m.routeLegal) out.push("route check");
+      if (h.route.stepRounds.join() !== stepRounds.join() || h.route.cells.length !== stepRounds.length)
+        out.push("steps");
+    }
+  } else if (h.route) out.push("route published early");
+  return out;
+}

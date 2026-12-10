@@ -2,7 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { fetchArchived } from "../lib/api";
 import { Link, useParams } from "react-router-dom";
 import { HEATH, label } from "@quarry/core";
-import { NO_SNIFF, Outcome, readHistory, readMatch, type MatchHistory, type MatchState } from "@quarry/client";
+import {
+  NO_SNIFF,
+  Outcome,
+  disagreements,
+  readHistory,
+  readMatch,
+  type MatchHistory,
+  type MatchState,
+} from "@quarry/client";
 import { IsoBoard } from "../components/IsoBoard";
 import { BackLink } from "../components/BackLink";
 import { Loading } from "../components/Slow";
@@ -34,17 +42,32 @@ function useChaseData(id: string | undefined) {
     const matchId = BigInt(id);
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
+    let mismatches = 0;
     const load = async () => {
       try {
         const count = await readOnlyQuarry.matchCount();
         if (matchId < 1n || matchId > count) return setError(`There is no chase #${id} yet.`);
-        const [mm, hh] = await Promise.all([
+        let archivedUsed = false;
+        const [mm, hh, steps] = await Promise.all([
           readMatch(readOnlyQuarry, matchId),
-          fetchArchived(matchId).then((a) =>
-            readHistory(readOnlyQuarry, matchId, START, NET.fromBlock, a ?? undefined),
-          ),
+          fetchArchived(matchId).then((a) => {
+            archivedUsed = !!a?.logs.length;
+            return readHistory(readOnlyQuarry, matchId, START, NET.fromBlock, a ?? undefined);
+          }),
+          readOnlyQuarry.getStepRounds(matchId).then((x: bigint[]) => x.map(Number)),
         ]);
         if (stop) return;
+        // events from our server's archive must agree with the contract's own state, or nothing is shown
+        const off = archivedUsed ? disagreements(hh, mm, steps) : [];
+        if (off.length) {
+          if (++mismatches >= 3)
+            return setError(
+              `Our server's copy of this chase disagrees with the contract (${off.join(", ")}), so it isn't shown.`,
+            );
+          timer = setTimeout(load, 4000);
+          return;
+        }
+        mismatches = 0;
         setM(mm);
         setH(hh);
         if (!hh.route) timer = setTimeout(load, 6000);
