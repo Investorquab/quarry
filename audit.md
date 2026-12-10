@@ -15,22 +15,22 @@ auditor has reviewed Quarry.
 
 We tried to break Quarry as an attacker would: a player who wants free prizes, a stranger with curl,
 a hound player who wants to see the fox, a broken network, and a compromised game server. We found
-**10 issues**. All 10 are fixed in code, and each fix was attacked again. **Three fixes are not live
+**10 issues**. All 10 are fixed in code, and each fix was attacked again. **Two fixes are not live
 yet**, because they need a redeploy (see [Open items](#open-items)).
 
-| ID   | Severity | Area         | Finding                                                                                           | Status                                        |
-| ---- | -------- | ------------ | ------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| F-1  | Medium   | RoyalSeals   | Anyone could mint unlimited seals by running their own hounds                                     | Fixed `fd2c8ac`; **Sepolia redeploy pending** |
-| F-2  | Medium   | Service API  | Anonymous move announcements made the service poll the RPC 8 times each, without limit            | Fixed `a3b0e8c`; **server deploy pending**    |
-| F-3  | Low      | Service API  | Every `/api/health` request read the house balance from the RPC                                   | Fixed `6490cda`; server deploy pending        |
-| F-4  | Medium   | Web          | A reload with the network down showed "Loading your chase…" forever, with no explanation          | Fixed `0cf024a`                               |
-| F-5  | Low      | Web          | A dropped connection was reported as "the Zama relayer did not answer"                            | Fixed `0cf024a`                               |
-| F-6  | Low      | Web          | Missing chases, packs and players were dead ends; `/hunt/<missing>` said "you aren't the hounds"  | Fixed `0cf024a`                               |
-| F-7  | Low      | Web          | On phones under 720 px tall, the coach cut its text in half                                       | Fixed `0cf024a`                               |
-| F-8  | Low      | Web          | After claiming seals, nothing said where to see them; the claim showed on chases that pay nothing | Fixed `0cf024a`                               |
-| F-9  | Low      | Deploy       | Any site could frame the game, whose guest key signs without a prompt                             | Fixed `5259295`; **Caddy reload pending**     |
-| F-10 | Medium   | Web          | Replays of old chases trusted our server's event archive without checking it                      | Fixed `fe5a44c`                               |
-| D-1  | Low      | Dependencies | `react-router` 6 (4 advisories, 1 high) and `ws` (1 high)                                         | Upgraded; `pnpm audit --prod` is clean        |
+| ID   | Severity | Area         | Finding                                                                                           | Status                                     |
+| ---- | -------- | ------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| F-1  | Medium   | RoyalSeals   | Anyone could mint unlimited seals by running their own hounds                                     | Fixed `fd2c8ac`; redeployed on Sepolia     |
+| F-2  | Medium   | Service API  | Anonymous move announcements made the service poll the RPC 8 times each, without limit            | Fixed `a3b0e8c`; **server deploy pending** |
+| F-3  | Low      | Service API  | Every `/api/health` request read the house balance from the RPC                                   | Fixed `6490cda`; server deploy pending     |
+| F-4  | Medium   | Web          | A reload with the network down showed "Loading your chase…" forever, with no explanation          | Fixed `0cf024a`                            |
+| F-5  | Low      | Web          | A dropped connection was reported as "the Zama relayer did not answer"                            | Fixed `0cf024a`                            |
+| F-6  | Low      | Web          | Missing chases, packs and players were dead ends; `/hunt/<missing>` said "you aren't the hounds"  | Fixed `0cf024a`                            |
+| F-7  | Low      | Web          | On phones under 720 px tall, the coach cut its text in half                                       | Fixed `0cf024a`                            |
+| F-8  | Low      | Web          | After claiming seals, nothing said where to see them; the claim showed on chases that pay nothing | Fixed `0cf024a`                            |
+| F-9  | Low      | Deploy       | Any site could frame the game, whose guest key signs without a prompt                             | Fixed `5259295`; **Caddy reload pending**  |
+| F-10 | Medium   | Web          | Replays of old chases trusted our server's event archive without checking it                      | Fixed `fe5a44c`                            |
+| D-1  | Low      | Dependencies | `react-router` 6 (4 advisories, 1 high) and `ws` (1 high)                                         | Upgraded; `pnpm audit --prod` is clean     |
 
 **Severity** is rated for a testnet game whose prize token has no monetary value:
 
@@ -102,7 +102,7 @@ played against itself. The web app hides the claim on other chases.
 **Re-attack.** Self-run hounds, friend hounds and the house key as the player each get `NoPrize`.
 House chases still pay, and a stranger who claims still pays the player, not themselves.
 
-**Still open.** The live contract at `0xE11a…9800` still has this bug until RoyalSeals is redeployed.
+**Deployed.** The fixed contract is live on Sepolia at `0xF706…8e48` (10 Dec 2026). The first deployment, `0xE11a…9800`, still has the bug and is no longer used.
 Seals held there would not carry over: they are a testnet prize with no value.
 
 ### F-2 (Medium): flooding the RPC through move announcements
@@ -282,10 +282,8 @@ All of these are in the test suites and run on every push:
 
 These need the owner:
 
-1. **Redeploy RoyalSeals** on Sepolia with the F-1 fix, then update the address in the README and the
-   web app.
-2. **Deploy the service and web app** from main (F-2, F-3, F-4 to F-8, F-10, D-1).
-3. **Update Caddy** on the server with the new `deploy/Caddyfile` headers (F-9).
+1. **Deploy the service and web app** from main (F-2, F-3, F-4 to F-8, F-10, D-1).
+2. **Update Caddy** on the server with the new `deploy/Caddyfile` headers (F-9).
 
 ## Re-run the audit's tests
 
