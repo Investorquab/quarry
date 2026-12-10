@@ -8,21 +8,39 @@ const CHUNK = 9_000;
 const SMALL_CHUNK = 100;
 /** A pause between fallback queries, to stay well inside a free plan's rate limit. */
 const SMALL_PAUSE_MS = 250;
+/** How often blocks no fallback could read are tried again. */
+const GAP_RETRY_MS = 10 * 60_000;
 
 interface Saved {
   next: number;
   logs: ArchivedLog[];
+  /** Pruned block ranges no fallback could read yet; tried again later. */
+  gaps?: [number, number][];
+}
+
+/** The useful part of an RPC error: its message and, for HTTP errors, what the server said. */
+export function describe(e: unknown): string {
+  const x = e as { shortMessage?: string; message?: string; info?: { responseStatus?: string; responseBody?: string } };
+  const body = x.info?.responseBody ? ` (${x.info.responseStatus ?? ""} ${x.info.responseBody})` : "";
+  return `${x.shortMessage ?? x.message ?? String(e)}${body}`.replace(/\s+/g, " ").slice(0, 300);
 }
 
 /**
  * Every event the contract has emitted, kept on disk. Public RPCs drop logs after a day and a half,
  * so replays, the chases list and the leaderboard read from here instead of asking for old blocks.
- * Blocks the main RPC has already pruned are fetched in small ranges from `fallback`.
+ * Blocks the main RPC has already pruned are fetched in small ranges from the fallbacks, in order.
+ * Blocks none of them can read are skipped for now and tried again every ten minutes.
  */
 export class EventArchive {
   logs: ArchivedLog[] = [];
   /** The first block not yet archived. */
   next: number;
+  /** Pruned ranges still missing. */
+  gaps: [number, number][] = [];
+  /** Goes up when older events are filled in, so counts built on `logs` know to start over. */
+  revision = 0;
+  private readonly fallbacks: Provider[];
+  private gapRetryAt = 0;
   private byMatch = new Map<string, ArchivedLog[]>();
   private blockTime = new Map<number, number>();
 
@@ -31,10 +49,12 @@ export class EventArchive {
     readonly address: string,
     fromBlock: number,
     readonly file?: string,
-    readonly fallback?: Provider,
+    fallback?: Provider | Provider[],
     readonly headLag = 2,
     readonly log: (msg: string) => void = (m) => console.log(m),
+    readonly now: () => number = Date.now,
   ) {
+    this.fallbacks = fallback ? (Array.isArray(fallback) ? fallback : [fallback]) : [];
     this.next = fromBlock;
     if (!file) return;
     try {
@@ -42,6 +62,10 @@ export class EventArchive {
       if (saved.next >= fromBlock) {
         this.next = saved.next;
         for (const l of saved.logs) this.add(l);
+        this.gaps = saved.gaps ?? [];
+        // a file from before gaps were kept: anything before its first event may have been skipped
+        const first = saved.logs[0]?.blockNumber;
+        if (!saved.gaps && first !== undefined && first > fromBlock) this.gaps.push([fromBlock, first - 1]);
       }
     } catch {
       // no file yet, or unreadable: start from the deploy block
@@ -88,20 +112,49 @@ export class EventArchive {
     return out.sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index);
   }
 
-  /** Blocks the main RPC has pruned, from the fallback in small ranges; false if it can't. */
+  /** Blocks the main RPC has pruned, from the fallbacks in small ranges; false if none can. */
   private async backfill(from: number, to: number): Promise<ArchivedLog[] | false> {
-    if (!this.fallback) return false;
     const out: ArchivedLog[] = [];
     for (let a = from; a <= to; a += SMALL_CHUNK) {
-      try {
-        out.push(...(await this.fetch(this.fallback, a, Math.min(to, a + SMALL_CHUNK - 1))));
-      } catch (e) {
-        this.log(`[archive] fallback failed at block ${a}: ${(e as Error).message?.slice(0, 160)}`);
-        return false;
+      const b = Math.min(to, a + SMALL_CHUNK - 1);
+      let got: ArchivedLog[] | undefined;
+      for (const [i, p] of this.fallbacks.entries()) {
+        try {
+          got = await this.fetch(p, a, b);
+          break;
+        } catch (e) {
+          this.log(`[archive] fallback ${i + 1} failed at block ${a}: ${describe(e)}`);
+        }
       }
+      if (!got) return false;
+      out.push(...got);
       await new Promise((r) => setTimeout(r, SMALL_PAUSE_MS));
     }
     return out;
+  }
+
+  /** Try the skipped ranges again; older events found are merged in order. */
+  private async fillGaps() {
+    if (!this.gaps.length || this.now() < this.gapRetryAt) return;
+    this.gapRetryAt = this.now() + GAP_RETRY_MS;
+    const left: [number, number][] = [];
+    let found: ArchivedLog[] = [];
+    for (const [from, to] of this.gaps) {
+      const old = await this.backfill(from, to);
+      if (old === false) left.push([from, to]);
+      else {
+        this.log(`[archive] blocks ${from}-${to} read from the fallback: ${old.length} events`);
+        found = found.concat(old);
+      }
+    }
+    if (left.length === this.gaps.length) return;
+    this.gaps = left;
+    const all = this.logs.concat(found).sort((x, y) => x.blockNumber - y.blockNumber || x.index - y.index);
+    this.logs = [];
+    this.byMatch.clear();
+    for (const l of all) this.add(l);
+    this.revision++;
+    this.save();
   }
 
   /** Archive new blocks; returns the events added. */
@@ -121,8 +174,11 @@ export class EventArchive {
           `[archive] blocks ${this.next}-${kept - 1} are pruned on the main RPC; reading them from the fallback`,
         );
         const old = await this.backfill(this.next, kept - 1);
-        if (old === false) this.log(`[archive] blocks ${this.next}-${kept - 1} could not be read and are skipped`);
-        else for (const l of old) (added.push(l), this.add(l));
+        if (old === false) {
+          this.log(`[archive] blocks ${this.next}-${kept - 1} could not be read; skipped for now, tried again later`);
+          this.gaps.push([this.next, kept - 1]);
+          this.gapRetryAt = this.now() + GAP_RETRY_MS;
+        } else for (const l of old) (added.push(l), this.add(l));
         this.next = kept;
         this.save();
         continue;
@@ -131,6 +187,7 @@ export class EventArchive {
       this.next = to + 1;
       if (got.length) this.save();
     }
+    await this.fillGaps();
     return added;
   }
 
@@ -138,7 +195,10 @@ export class EventArchive {
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true });
-      writeFileSync(this.file + ".tmp", JSON.stringify({ next: this.next, logs: this.logs } satisfies Saved));
+      writeFileSync(
+        this.file + ".tmp",
+        JSON.stringify({ next: this.next, logs: this.logs, gaps: this.gaps } satisfies Saved),
+      );
       renameSync(this.file + ".tmp", this.file);
     } catch (e) {
       this.log(`[archive] could not save ${this.file}: ${(e as Error).message}`);

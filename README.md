@@ -17,7 +17,7 @@ chase ends, your whole route is published with a decryption proof and re-checked
 | **Contract (Sepolia)**     | [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)                  |
 | **Royal Seals (ERC-7984)** | [`0xE11a56b37c44EAEfa4B4C68CC6E8d56877949800`](https://sepolia.etherscan.io/address/0xE11a56b37c44EAEfa4B4C68CC6E8d56877949800)                  |
 | **Source**                 | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol), [`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol)                       |
-| **Tests**                  | 80 contract tests on the FHEVM mock, 81 unit tests, run on every push                                                                            |
+| **Tests**                  | 80 contract tests on the FHEVM mock, 84 unit tests, run on every push                                                                            |
 
 ![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
 
@@ -287,11 +287,11 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
   - a whole chase agrees with `@quarry/core`;
   - Royal Seals: payout ranges, only the player can read the amount, one claim per chase, no prize
     for a timeout or an unchecked route, confidential transfers, an overdrawn transfer sends nothing.
-- **81 unit tests** (Vitest):
+- **84 unit tests** (Vitest):
   - the rules and the hounds' AI;
   - client helpers, including the shuffled multi-move seal;
   - the service: drip limits and reserve, leaderboard, settle grace, the house's moves, packs and names,
-    the event archive (pruned blocks, the fallback RPC, a restart);
+    the event archive (pruned blocks, fallback RPCs, retrying skipped blocks, a restart);
   - the web app: the coach, error messages, the result card, pack rankings.
 
 ## Judge guide: five minutes
@@ -347,7 +347,8 @@ Settings are listed in [`apps/service/.env.example`](apps/service/.env.example).
 - Pack membership and names are kept by the service (in `DATA_DIR`, `data/` by default), not on chain.
 - Public Sepolia RPCs forget event logs after about a day and a half. The service keeps a copy of
   every Quarry event in `DATA_DIR`, reading blocks the main RPC has already dropped from a fallback
-  (`ARCHIVE_RPC_URL`), so replays and the leaderboard keep every chase. The archive is a cache of
+  (`ARCHIVE_RPC_URL`, several comma separated), so replays and the leaderboard keep every chase.
+  Blocks no fallback can serve are retried every ten minutes. The archive is a cache of
   public events: anyone can rebuild it from an archive node, and live play never depends on it.
 
 ## License

@@ -60,7 +60,10 @@ async function main() {
     cfg.quarry,
     cfg.net.fromBlock,
     `${cfg.dataDir}/events-${cfg.net.name}-${cfg.quarry.toLowerCase()}.json`,
-    cfg.archiveRpcUrl ? new JsonRpcProvider(cfg.archiveRpcUrl, undefined, { staticNetwork: true }) : undefined,
+    // one request per HTTP call: free plans refuse batches
+    cfg.archiveRpcUrls.map(
+      (u) => new JsonRpcProvider(u, cfg.net.chainId, { staticNetwork: true, batchMaxCount: 1, cacheTimeout: -1 }),
+    ),
     cfg.net.name === "localhost" ? 0 : HEAD_LAG,
   );
   const stats = new StatsIndexer(contract, archive);

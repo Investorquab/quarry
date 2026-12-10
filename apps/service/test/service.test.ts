@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Interface, Transaction, Wallet, parseEther } from "ethers";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HEATH, distances, manhattan } from "@quarry/core";
@@ -120,6 +120,54 @@ describe("StatsIndexer and EventArchive", () => {
     expect(fallback.asked[0]).toEqual([0, 99]);
     expect(fallback.asked.every(([a, b]) => b - a < 100)).toBe(true);
   }, 30_000);
+
+  it("tries the next fallback when one refuses", async () => {
+    const broken = node(11_000, 99_999);
+    const good = node(11_000);
+    const archive = new EventArchive(node(11_000, 1_500).p, QUARRY, 0, undefined, [broken.p, good.p], 2, quiet);
+    await archive.update();
+    expect(archive.of(1n).length).toBe(5);
+    expect(archive.gaps).toEqual([]);
+  }, 30_000);
+
+  it("skips blocks no fallback can read, then fills them in later and counts again", async () => {
+    let t = 0;
+    let down = true;
+    const fb = node(11_000);
+    const flaky = {
+      ...fb.p,
+      getBlock: fb.p.getBlock.bind(fb.p),
+      getLogs: async (f: { fromBlock: number; toBlock: number }) => {
+        if (down) throw new Error("server response 400 Bad Request");
+        return fb.p.getLogs(f);
+      },
+    } as unknown as Provider;
+    const archive = new EventArchive(node(11_000, 1_500).p, QUARRY, 0, undefined, flaky, 2, quiet, () => t);
+    const idx = new StatsIndexer(contract, archive);
+    expect((await idx.update()).chases).toBe(0);
+    expect(archive.gaps.length).toBe(1);
+    down = false;
+    expect((await idx.update()).chases).toBe(0); // not time to retry yet
+    t += 11 * 60_000;
+    const s = await idx.update();
+    expect(s.chases).toBe(2);
+    expect(archive.gaps).toEqual([]);
+    expect(idx.list({ quarry: A })[0].routeLegal).toBe(true);
+  }, 30_000);
+
+  it("treats blocks before an old file's first event as a gap", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "quarry-")), "events.json");
+    writeFileSync(file, JSON.stringify({ next: 9_000, logs: [] }));
+    expect(new EventArchive(node(10_000).p, QUARRY, 0, file, undefined, 2, quiet).gaps).toEqual([]);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        next: 9_000,
+        logs: [{ blockNumber: 5_000, transactionHash: "0x", index: 0, topics: [], data: "0x" }],
+      }),
+    );
+    expect(new EventArchive(node(10_000).p, QUARRY, 100, file, undefined, 2, quiet).gaps).toEqual([[100, 4_999]]);
+  });
 
   it("keeps what it read on disk, so a restart has the old chases", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "quarry-")), "events.json");

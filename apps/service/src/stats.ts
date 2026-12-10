@@ -60,23 +60,29 @@ export function median(xs: number[]): number | null {
 export class StatsIndexer {
   /** How many of the archive's events are counted. */
   private seen = 0;
+  /** The archive revision the counts were built from. */
+  private revision = 0;
   private moveTime = new Map<string, number>();
   private roundSeconds: number[] = [];
   private chases = new Map<string, ChaseSummary>();
-  readonly stats: Stats = {
-    chases: 0,
-    finished: 0,
-    escaped: 0,
-    caught: 0,
-    movesChecked: 0,
-    roundsSettled: 0,
-    proofsVerified: 0,
-    routesVerified: 0,
-    routeMismatches: 0,
-    medianRoundSeconds: null,
-    updatedAt: 0,
-    block: 0,
-  };
+  stats: Stats = StatsIndexer.empty();
+
+  private static empty(): Stats {
+    return {
+      chases: 0,
+      finished: 0,
+      escaped: 0,
+      caught: 0,
+      movesChecked: 0,
+      roundsSettled: 0,
+      proofsVerified: 0,
+      routesVerified: 0,
+      routeMismatches: 0,
+      medianRoundSeconds: null,
+      updatedAt: 0,
+      block: 0,
+    };
+  }
 
   constructor(
     readonly contract: Contract,
@@ -86,6 +92,15 @@ export class StatsIndexer {
   /** Archive new blocks, then count every event not counted yet. */
   async update(): Promise<Stats> {
     await this.archive.update();
+    if (this.archive.revision !== this.revision) {
+      // older events were filled in: count everything again, in order
+      this.revision = this.archive.revision;
+      this.seen = 0;
+      this.moveTime.clear();
+      this.roundSeconds = [];
+      this.chases.clear();
+      this.stats = StatsIndexer.empty();
+    }
     const logs = this.archive.logs;
     for (; this.seen < logs.length; this.seen++) {
       const l = logs[this.seen];
