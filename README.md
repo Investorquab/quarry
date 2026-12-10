@@ -293,6 +293,16 @@ attacks stay in the test suites (`contracts/test/security/`, `apps/service/test/
 
 Quarry has been internally audited only, not by a third party.
 
+**Where randomness comes from.** Quarry is a game of hidden movement, not of dice: the outcome comes
+from your choices and the hounds', so there is no random draw a server could bias.
+
+- **Your den** is your own choice, encrypted in your browser. The picker starts on a random den, and
+  "pick one at random" draws another, both with `crypto.getRandomValues`. The contract never learns which.
+- **The house hounds** don't use randomness at all. Their moves follow from public facts only, which is
+  what lets anyone replay them after the chase and check they played fair.
+- **Royal Seals** are drawn on chain with `FHE.randEuint64`: the amount is random and encrypted, and
+  only the winner can read it.
+
 ## Tests
 
 ```bash
@@ -332,13 +342,17 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
 
 ## Judge guide: five minutes
 
-1. Open the [live game](https://quarry.185.7.81.139.sslip.io) and press **Play now**, then **Start a chase**. No wallet is needed.
-2. Make a few moves. Watch the coach: your move is checked in secret, the hounds move, one bit comes back with a proof.
-3. Finish the chase (or get caught). The route draws itself, and the contract's check is linked.
-   Then claim your Royal Seals: only you can see how many you won.
-4. On the landing page, open **How it's fair** and press **Try to find the Quarry**: the relayer refuses a stranger's key.
-5. Open **Hunt together** in a second browser (or on a phone), join the same pack, and play a round together: the hounds wait for both of you.
-6. Read [`Quarry.sol`](contracts/contracts/Quarry.sol) and the [tests](contracts/test).
+1. Open the [live game](https://quarry.185.7.81.139.sslip.io) and press **Play now**. No wallet is needed.
+2. Pick a den (or press **pick one at random**) and press **Start a chase**. Only you can see which den you picked.
+3. Make a few moves, and try **Dash** once. Watch the coach: your move is checked in secret, the hounds
+   move, one bit comes back with a proof. The dash looks like any other move to everyone else.
+4. Finish the chase (or get caught). The route draws itself with the contract's check linked, and the
+   hound check replays the house hounds round by round. Then claim your Royal Seals: only you can see
+   how many you won.
+5. On the landing page, open **How it's fair** and press **Try to find the Quarry**: the relayer refuses a stranger's key.
+6. In a second browser, open **Challenge a friend** and play the hounds against yourself. Both sides
+   can stake seals in secret during round 1, and the winner is paid after the route check.
+7. Read [`Quarry.sol`](contracts/contracts/Quarry.sol), [`ChaseWager.sol`](contracts/contracts/ChaseWager.sol) and the [tests](contracts/test).
 
 ## Run it locally
 
