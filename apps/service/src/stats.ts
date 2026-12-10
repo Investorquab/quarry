@@ -1,4 +1,5 @@
 import type { Contract, EventLog, Log, Provider } from "ethers";
+import { isPruned, keptFrom } from "@quarry/client";
 
 /** Live counts from contract events: the proof numbers on the landing page. */
 export interface Stats {
@@ -99,7 +100,17 @@ export class StatsIndexer {
     const head = (await this.provider.getBlockNumber()) - this.headLag;
     while (this.next <= head) {
       const to = Math.min(head, this.next + CHUNK);
-      const logs = (await this.contract.queryFilter("*", this.next, to)).filter(isEventLog);
+      let logs: EventLog[];
+      try {
+        logs = (await this.contract.queryFilter("*", this.next, to)).filter(isEventLog);
+      } catch (e) {
+        // a pruning node no longer has these blocks: carry on from the oldest one it keeps
+        if (!isPruned(e)) throw e;
+        const kept = await keptFrom(this.provider, this.next);
+        if (kept <= this.next) throw e;
+        this.next = kept;
+        continue;
+      }
       logs.sort((a, b) => a.blockNumber - b.blockNumber || a.index - b.index);
       for (const e of logs) await this.apply(e);
       this.next = to + 1;

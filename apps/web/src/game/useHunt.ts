@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HEATH, type Trail } from "@quarry/core";
 import {
+  isPruned,
+  keptFrom,
   Decryptor,
   NO_SNIFF,
   quarryContract,
@@ -33,10 +35,12 @@ export interface HuntView {
 
 /** The chases in which this account plays the hounds, newest first. */
 export async function myHunts(address: string): Promise<bigint[]> {
-  const logs = await readOnlyQuarry.queryFilter(
-    readOnlyQuarry.filters.MatchCreated(null, null, address),
-    NET.fromBlock,
-  );
+  const filter = readOnlyQuarry.filters.MatchCreated(null, null, address);
+  const logs = await readOnlyQuarry.queryFilter(filter, NET.fromBlock).catch(async (e) => {
+    // a pruning node keeps only the last day and a half: the hunts in it are the ones still on
+    if (!isPruned(e)) throw e;
+    return readOnlyQuarry.queryFilter(filter, await keptFrom(provider, NET.fromBlock));
+  });
   return logs.map((l) => BigInt((l as unknown as { args: { matchId: bigint } }).args.matchId)).reverse();
 }
 

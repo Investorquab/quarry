@@ -1,4 +1,4 @@
-import { Contract, toBeHex, zeroPadValue, type ContractRunner, type Provider } from "ethers";
+import { Contract, toBeHex, zeroPadValue, type ContractRunner, type Filter, type Log, type Provider } from "ethers";
 import { Trail, type GameMap } from "@quarry/core";
 import { QUARRY_ABI } from "./abi.js";
 
@@ -100,6 +100,36 @@ export interface MatchHistory {
   };
 }
 
+/**
+ * Blocks of logs a pruning RPC is sure to keep. Public Sepolia nodes drop logs older than about
+ * 10,000 blocks (a day and a half), and answer older ranges with "pruned history unavailable".
+ */
+export const KEPT_BLOCKS = 9_000;
+
+/** The node has dropped the logs asked for. */
+export function isPruned(e: unknown): boolean {
+  const s = String((e as { message?: string })?.message ?? e);
+  return /pruned|history unavailable|missing trie node|block range.*(too old|not available)/i.test(s);
+}
+
+/** The oldest block a pruning node still serves logs for, never before `fromBlock`. */
+export async function keptFrom(provider: Provider, fromBlock: number): Promise<number> {
+  return Math.max(fromBlock, (await provider.getBlockNumber()) - KEPT_BLOCKS);
+}
+
+/**
+ * getLogs from `fromBlock`, or, on a node that has pruned that far back, from the oldest block it
+ * keeps. A live chase is always inside that window; an older one may come back without its start.
+ */
+export async function getLogsKept(provider: Provider, filter: Filter & { fromBlock: number }): Promise<Log[]> {
+  try {
+    return await provider.getLogs(filter);
+  } catch (e) {
+    if (!isPruned(e)) throw e;
+    return provider.getLogs({ ...filter, fromBlock: await keptFrom(provider, filter.fromBlock) });
+  }
+}
+
 /** Rebuild a match's public history from its events. */
 export async function readHistory(
   c: Contract,
@@ -109,7 +139,7 @@ export async function readHistory(
 ): Promise<MatchHistory> {
   // one query for every event of this chase: each event has the chase number as its first indexed topic
   const provider = (c.runner as { provider?: Provider } | null)?.provider ?? (c.runner as unknown as Provider);
-  const logs = await provider.getLogs({
+  const logs = await getLogsKept(provider, {
     address: await c.getAddress(),
     topics: [null, zeroPadValue(toBeHex(id), 32)],
     fromBlock,
