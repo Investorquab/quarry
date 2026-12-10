@@ -7,6 +7,7 @@ import { TableBoard } from "../components/TableBoard";
 import { BackLink } from "../components/BackLink";
 import { Loading } from "../components/Slow";
 import { useAccount, type Account } from "../lib/account";
+import { WagerPanel } from "../components/Wager";
 import { readOnlyQuarry } from "../lib/chain";
 import { myHunts, useHunt } from "../game/useHunt";
 import type { CoachLine } from "../game/coach";
@@ -307,6 +308,7 @@ function HuntGame({ account, id }: { account: Account; id: bigint }) {
             </div>
           </>
         )}
+        {mine && <WagerPanel m={m} account={account} />}
         <h2>What your sniffs told you</h2>
         {sniffs.size === 0 ? (
           <p className="fine">Nothing yet. Only you can read these: they are encrypted to your key.</p>

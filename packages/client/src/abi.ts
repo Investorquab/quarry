@@ -1810,3 +1810,376 @@ export const SEALS_ABI = [
     type: "function",
   },
 ] as const;
+
+export const WAGER_ABI = [
+  {
+    inputs: [
+      {
+        internalType: "contract RoyalSeals",
+        name: "seals_",
+        type: "address",
+      },
+    ],
+    stateMutability: "nonpayable",
+    type: "constructor",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "AlreadySettled",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "AlreadyStaked",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "NotAPlayer",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "NotFriendChase",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "NotSettleable",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "NothingStaked",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "bytes32",
+        name: "handle",
+        type: "bytes32",
+      },
+      {
+        internalType: "address",
+        name: "sender",
+        type: "address",
+      },
+    ],
+    name: "SenderNotAllowedToUseHandle",
+    type: "error",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "StakesClosed",
+    type: "error",
+  },
+  {
+    inputs: [],
+    name: "ZamaProtocolUnsupported",
+    type: "error",
+  },
+  {
+    anonymous: false,
+    inputs: [
+      {
+        indexed: true,
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+      {
+        indexed: true,
+        internalType: "address",
+        name: "player",
+        type: "address",
+      },
+      {
+        indexed: false,
+        internalType: "bool",
+        name: "quarrySide",
+        type: "bool",
+      },
+    ],
+    name: "Staked",
+    type: "event",
+  },
+  {
+    anonymous: false,
+    inputs: [
+      {
+        indexed: true,
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+      {
+        indexed: false,
+        internalType: "address",
+        name: "winner",
+        type: "address",
+      },
+    ],
+    name: "WagerSettled",
+    type: "event",
+  },
+  {
+    inputs: [],
+    name: "confidentialProtocolId",
+    outputs: [
+      {
+        internalType: "uint256",
+        name: "",
+        type: "uint256",
+      },
+    ],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "getWager",
+    outputs: [
+      {
+        internalType: "euint64",
+        name: "quarryStake",
+        type: "bytes32",
+      },
+      {
+        internalType: "euint64",
+        name: "houndsStake",
+        type: "bytes32",
+      },
+      {
+        internalType: "bool",
+        name: "quarryIn",
+        type: "bool",
+      },
+      {
+        internalType: "bool",
+        name: "houndsIn",
+        type: "bool",
+      },
+      {
+        internalType: "bool",
+        name: "settled",
+        type: "bool",
+      },
+    ],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "quarry",
+    outputs: [
+      {
+        internalType: "contract Quarry",
+        name: "",
+        type: "address",
+      },
+    ],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        components: [
+          {
+            internalType: "address",
+            name: "quarry",
+            type: "address",
+          },
+          {
+            internalType: "address",
+            name: "hounds",
+            type: "address",
+          },
+          {
+            internalType: "enum Quarry.Phase",
+            name: "phase",
+            type: "uint8",
+          },
+          {
+            internalType: "enum Quarry.Outcome",
+            name: "outcome",
+            type: "uint8",
+          },
+          {
+            internalType: "uint8",
+            name: "round",
+            type: "uint8",
+          },
+          {
+            internalType: "uint8[3]",
+            name: "houndCells",
+            type: "uint8[3]",
+          },
+          {
+            internalType: "uint64",
+            name: "lastAction",
+            type: "uint64",
+          },
+          {
+            internalType: "bool",
+            name: "routeChecked",
+            type: "bool",
+          },
+          {
+            internalType: "bool",
+            name: "routeLegal",
+            type: "bool",
+          },
+          {
+            internalType: "euint8",
+            name: "pos",
+            type: "bytes32",
+          },
+          {
+            internalType: "euint8",
+            name: "den",
+            type: "bytes32",
+          },
+          {
+            internalType: "ebool",
+            name: "caught",
+            type: "bytes32",
+          },
+          {
+            internalType: "euint8",
+            name: "coverPos",
+            type: "bytes32",
+          },
+          {
+            internalType: "euint8",
+            name: "dashesLeft",
+            type: "bytes32",
+          },
+        ],
+        internalType: "struct Quarry.Match",
+        name: "m",
+        type: "tuple",
+      },
+    ],
+    name: "quarryWins",
+    outputs: [
+      {
+        internalType: "bool",
+        name: "",
+        type: "bool",
+      },
+    ],
+    stateMutability: "pure",
+    type: "function",
+  },
+  {
+    inputs: [],
+    name: "seals",
+    outputs: [
+      {
+        internalType: "contract RoyalSeals",
+        name: "",
+        type: "address",
+      },
+    ],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+    ],
+    name: "settle",
+    outputs: [
+      {
+        internalType: "address",
+        name: "winner",
+        type: "address",
+      },
+    ],
+    stateMutability: "nonpayable",
+    type: "function",
+  },
+  {
+    inputs: [
+      {
+        internalType: "uint256",
+        name: "matchId",
+        type: "uint256",
+      },
+      {
+        internalType: "externalEuint64",
+        name: "amount",
+        type: "bytes32",
+      },
+      {
+        internalType: "bytes",
+        name: "proof",
+        type: "bytes",
+      },
+    ],
+    name: "stake",
+    outputs: [
+      {
+        internalType: "euint64",
+        name: "staked",
+        type: "bytes32",
+      },
+    ],
+    stateMutability: "nonpayable",
+    type: "function",
+  },
+] as const;

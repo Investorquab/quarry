@@ -11,13 +11,13 @@ chase ends, your whole route is published with a decryption proof and re-checked
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![network](https://img.shields.io/badge/network-Sepolia-purple)
 
-|                            |                                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Play**                   | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet |
-| **Contract (Sepolia)**     | [`0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2`](https://sepolia.etherscan.io/address/0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2)                  |
-| **Royal Seals (ERC-7984)** | [`0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32`](https://sepolia.etherscan.io/address/0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32)                  |
-| **Source**                 | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol), [`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol)                       |
-| **Tests**                  | 103 contract tests on the FHEVM mock, 100 unit tests, run on every push                                                                          |
+|                            |                                                                                                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Play**                   | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet               |
+| **Contract (Sepolia)**     | [`0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2`](https://sepolia.etherscan.io/address/0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2)                                |
+| **Royal Seals (ERC-7984)** | [`0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32`](https://sepolia.etherscan.io/address/0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32)                                |
+| **Source**                 | [`Quarry.sol`](contracts/contracts/Quarry.sol), [`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol), [`ChaseWager.sol`](contracts/contracts/ChaseWager.sol) |
+| **Tests**                  | 116 contract tests on the FHEVM mock, 100 unit tests, run on every push                                                                                        |
 
 ![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
 
@@ -128,6 +128,24 @@ Finish a chase and the contract has checked your route, and you can claim **Roya
 
 Claim from the end-of-chase screen. Your balance is on your profile (account menu, then "My profile,
 seals and challenges"), opened in your browser only.
+
+### Secret wagers
+
+Two friends can stake seals on a challenge chase ([`ChaseWager.sol`](contracts/contracts/ChaseWager.sol)).
+
+- **Each stake is secret.** You stake an encrypted number. Only you can read it; your friend sees only
+  that you staked.
+- **Only the smaller stake is at risk.** The contract works out `FHE.min` of the two stakes under
+  encryption. The winner takes that much from the loser, and any extra goes back to whoever put it in.
+  Nobody learns either stake, or how much changed hands, except the two players for their own balances.
+- **The chase decides.** Anyone can call `settle(chaseId)` once the chase has ended and its route is
+  checked. The Quarry wins with a legal escape or when the hounds time out; otherwise the hounds win.
+  If only one side staked, the stake goes back. Each chase pays out once.
+- **Bluffs are allowed.** Staking more than you hold stakes nothing, and the chain can't tell it apart
+  from a real stake.
+
+Staking is open in round 1 of a challenge chase, from the panel beside the board. The first stake asks
+once to let the wager contract move your seals (an ERC-7984 operator, for 30 days).
 
 ## What is hidden from whom
 
@@ -280,7 +298,7 @@ Quarry has been internally audited only, not by a third party.
 pnpm check   # build, lint, typecheck and every test; runs in CI on every push
 ```
 
-- **103 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
+- **116 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
   - moves: every direction, edges, walls, stepping onto a hound;
   - equal HCU cost for every direction, legal or not;
   - your den: picked under encryption, unreadable by others, the same FHE cost whichever den;
@@ -296,6 +314,9 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
   - Royal Seals: payout ranges, only the player can read the amount, one claim per chase, no prize
     for a timeout, an unchecked route or hounds the player ran, confidential transfers, an overdrawn
     transfer sends nothing;
+  - secret wagers: the matched stake goes to the winner, a lone stake comes back, each stake is
+    readable by its owner only; refused for house chases, strangers, a second stake, a stake after
+    round 1, a payout before the route check or twice, a missing operator, a borrowed encrypted input;
   - the audit's attacks: borrowed or replayed encrypted inputs, replayed KMS proofs, reading the fox
     as the hounds, acting on a finished chase, sniff answers kept secret until the end.
 - **100 unit tests** (Vitest):

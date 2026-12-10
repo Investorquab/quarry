@@ -10,6 +10,7 @@ export interface Fhe {
     user: string,
   ): {
     add8(v: number | bigint): unknown;
+    add64(v: number | bigint): unknown;
     encrypt(): Promise<{ handles: Uint8Array[]; inputProof: Uint8Array }>;
   };
   generateKeypair(): { publicKey: string; privateKey: string };

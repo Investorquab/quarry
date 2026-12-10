@@ -2914,3 +2914,21 @@ tr.me {
 .slow p {
   margin: 0 0 10px;
 }
+
+/* Secret wager on a friend chase */
+.panel.wager .wager-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+.panel.wager input[type="number"] {
+  width: 92px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 18px;
+}

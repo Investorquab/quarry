@@ -15,22 +15,21 @@ auditor has reviewed Quarry.
 
 We tried to break Quarry as an attacker would: a player who wants free prizes, a stranger with curl,
 a hound player who wants to see the fox, a broken network, and a compromised game server. We found
-**10 issues**. All 10 are fixed in code, and each fix was attacked again. **Two fixes are not live
-yet**, because they need a redeploy (see [Open items](#open-items)).
+**10 issues**. All 10 are fixed, each fix was attacked again, and all of them are live.
 
-| ID   | Severity | Area         | Finding                                                                                           | Status                                     |
-| ---- | -------- | ------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| F-1  | Medium   | RoyalSeals   | Anyone could mint unlimited seals by running their own hounds                                     | Fixed `fd2c8ac`; redeployed on Sepolia     |
-| F-2  | Medium   | Service API  | Anonymous move announcements made the service poll the RPC 8 times each, without limit            | Fixed `a3b0e8c`; **server deploy pending** |
-| F-3  | Low      | Service API  | Every `/api/health` request read the house balance from the RPC                                   | Fixed `6490cda`; server deploy pending     |
-| F-4  | Medium   | Web          | A reload with the network down showed "Loading your chase…" forever, with no explanation          | Fixed `0cf024a`                            |
-| F-5  | Low      | Web          | A dropped connection was reported as "the Zama relayer did not answer"                            | Fixed `0cf024a`                            |
-| F-6  | Low      | Web          | Missing chases, packs and players were dead ends; `/hunt/<missing>` said "you aren't the hounds"  | Fixed `0cf024a`                            |
-| F-7  | Low      | Web          | On phones under 720 px tall, the coach cut its text in half                                       | Fixed `0cf024a`                            |
-| F-8  | Low      | Web          | After claiming seals, nothing said where to see them; the claim showed on chases that pay nothing | Fixed `0cf024a`                            |
-| F-9  | Low      | Deploy       | Any site could frame the game, whose guest key signs without a prompt                             | Fixed `5259295`; **Caddy reload pending**  |
-| F-10 | Medium   | Web          | Replays of old chases trusted our server's event archive without checking it                      | Fixed `fe5a44c`                            |
-| D-1  | Low      | Dependencies | `react-router` 6 (4 advisories, 1 high) and `ws` (1 high)                                         | Upgraded; `pnpm audit --prod` is clean     |
+| ID   | Severity | Area         | Finding                                                                                           | Status                                 |
+| ---- | -------- | ------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| F-1  | Medium   | RoyalSeals   | Anyone could mint unlimited seals by running their own hounds                                     | Fixed `fd2c8ac`; redeployed on Sepolia |
+| F-2  | Medium   | Service API  | Anonymous move announcements made the service poll the RPC 8 times each, without limit            | Fixed `a3b0e8c`; live                  |
+| F-3  | Low      | Service API  | Every `/api/health` request read the house balance from the RPC                                   | Fixed `6490cda`; live                  |
+| F-4  | Medium   | Web          | A reload with the network down showed "Loading your chase…" forever, with no explanation          | Fixed `0cf024a`                        |
+| F-5  | Low      | Web          | A dropped connection was reported as "the Zama relayer did not answer"                            | Fixed `0cf024a`                        |
+| F-6  | Low      | Web          | Missing chases, packs and players were dead ends; `/hunt/<missing>` said "you aren't the hounds"  | Fixed `0cf024a`                        |
+| F-7  | Low      | Web          | On phones under 720 px tall, the coach cut its text in half                                       | Fixed `0cf024a`                        |
+| F-8  | Low      | Web          | After claiming seals, nothing said where to see them; the claim showed on chases that pay nothing | Fixed `0cf024a`                        |
+| F-9  | Low      | Deploy       | Any site could frame the game, whose guest key signs without a prompt                             | Fixed `5259295`; live                  |
+| F-10 | Medium   | Web          | Replays of old chases trusted our server's event archive without checking it                      | Fixed `fe5a44c`                        |
+| D-1  | Low      | Dependencies | `react-router` 6 (4 advisories, 1 high) and `ws` (1 high)                                         | Upgraded; `pnpm audit --prod` is clean |
 
 **Severity** is rated for a testnet game whose prize token has no monetary value:
 
@@ -237,7 +236,24 @@ new parts the same way:
 Played end to end on the local chain in an emulated iPhone 13: den picked, a dash spent (the button went
 from 2 left to 1), the chase finished, and the replay confirmed the house hounds in all 6 rounds.
 
-## Attacks that failed
+## After the audit: secret wagers
+
+[`ChaseWager.sol`](contracts/contracts/ChaseWager.sol) holds Royal Seals staked by two friends on a
+challenge chase and pays the winner once the route is checked. We attacked it before deploying it
+(13 tests in [`ChaseWager.ts`](contracts/test/ChaseWager.ts)):
+
+- **Who may stake.** A house chase, a chase against yourself, a stranger, a second stake from the same
+  player and a stake after round 1 are all refused. So is a stake with no operator approval, and one
+  made from an encrypted input someone else created.
+- **Who may read a stake.** Only its owner. The other player, a stranger and the contract owner can't
+  decrypt it, and nothing is made publicly decryptable.
+- **Payout.** Refused before the chase ends, before the route is checked, and a second time. The winner
+  gets `min(stakes)` from the loser, the extra comes back, and a lone stake is refunded in full.
+- **Bluffs.** A stake larger than the balance moves 0 seals. The contract then risks 0, so it can't pay
+  out seals it never received.
+
+Played end to end on the local chain with two browsers: the Quarry staked 3 and the hounds' player 2,
+the Quarry escaped, and the balances moved by exactly 2 each way.
 
 All of these are in the test suites and run on every push:
 
@@ -297,13 +313,16 @@ All of these are in the test suites and run on every push:
   replacing a pending move. It costs the player a transaction each time.
 - **Timeouts.** If the server is down for 15 minutes, a chase can end by timeout. Anyone can still
   settle a round with the public proof.
+- **Wagers between friends.** Two players can agree to throw a chase; they only move seals between
+  themselves. Whether each side staked is public; the amounts are not. A wager pays out once the route
+  is published: our service does it for every chase, and anyone else can with the public proof.
 
 ## Open items
 
 These need the owner:
 
-1. **Deploy the service and web app** from main (F-2, F-3, F-4 to F-8, F-10, D-1, and Quarry v3: the live site still points at the v2 contract until then).
-2. **Update Caddy** on the server with the new `deploy/Caddyfile` headers (F-9).
+1. **Deploy ChaseWager** to Sepolia and redeploy the service and web app, so the wager panel appears on the live site.
+2. **Top up the house wallet**, which pays the hounds' moves and guest gas.
 
 ## Re-run the audit's tests
 

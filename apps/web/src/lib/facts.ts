@@ -18,7 +18,7 @@ export const HIDDEN: { what: string; cols: [string, string, string, string] }[] 
 
 export const REPO = "https://github.com/Investorquab/quarry";
 /** Contract tests in contracts/test, run on Zama's FHE mock. Keep in step with the suite. */
-export const CONTRACT_TESTS = 103;
+export const CONTRACT_TESTS = 116;
 
 export const LINKS: { label: string; href: string; note?: string }[] = [
   ...(NET.explorer ? [{ label: "The contract on Etherscan", href: `${NET.explorer}/address/${NET.quarry}` }] : []),

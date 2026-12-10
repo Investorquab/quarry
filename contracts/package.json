@@ -59,6 +59,7 @@
     "test": "pnpm --filter @quarry/core build && hardhat test",
     "deploy:sepolia": "hardhat deploy --network sepolia --tags Quarry",
     "deploy:seals:sepolia": "hardhat deploy --network sepolia --tags RoyalSeals",
+    "deploy:wager:sepolia": "hardhat deploy --network sepolia --tags ChaseWager",
     "verify:sepolia": "hardhat verify --network sepolia"
   },
   "overrides": {

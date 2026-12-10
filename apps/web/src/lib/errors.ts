@@ -1,8 +1,9 @@
 import { Interface } from "ethers";
-import { QUARRY_ABI, SEALS_ABI } from "@quarry/client";
+import { QUARRY_ABI, SEALS_ABI, WAGER_ABI } from "@quarry/client";
 
 const QUARRY = new Interface(QUARRY_ABI);
 const SEALS = new Interface(SEALS_ABI);
+const WAGER = new Interface(WAGER_ABI);
 
 /** The contract's own reasons, in plain words. */
 const REASONS: Record<string, string> = {
@@ -19,6 +20,14 @@ const REASONS: Record<string, string> = {
   RouteNotChecked: "The chase's route hasn't been checked yet. It is published a few seconds after the end.",
   NoPrize: "This chase pays no seals: only chases against the house hounds that end in an escape or a catch do.",
   AlreadyClaimed: "The seals for this chase were already claimed.",
+  // Chase wagers
+  NotFriendChase: "Wagers are for chases between two friends, not against the house hounds.",
+  NotAPlayer: "Only the two players of this chase can stake on it.",
+  StakesClosed: "Stakes are closed: they are open in round 1 only, before anyone knows how it is going.",
+  AlreadyStaked: "You already staked on this chase.",
+  NotSettleable: "The wager pays out once the chase is over and its route is checked.",
+  AlreadySettled: "This wager was already paid out.",
+  NothingStaked: "Nobody staked on this chase.",
 };
 
 /** Find revert data anywhere in an ethers error (it nests it differently per provider). */
@@ -42,7 +51,7 @@ function revertData(e: unknown): string | undefined {
 export function contractError(e: unknown): string | undefined {
   const data = revertData(e);
   if (!data) return undefined;
-  for (const iface of [QUARRY, SEALS]) {
+  for (const iface of [QUARRY, SEALS, WAGER]) {
     try {
       const name = iface.parseError(data)?.name;
       if (name) return name;

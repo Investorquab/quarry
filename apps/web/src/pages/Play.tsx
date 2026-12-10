@@ -10,6 +10,7 @@ import { play as sfx } from "../lib/sound";
 import { IsoBoard } from "../components/IsoBoard";
 import { TableBoard } from "../components/TableBoard";
 import { ClaimSeals } from "../components/Seals";
+import { WagerPanel } from "../components/Wager";
 import { BackLink } from "../components/BackLink";
 import { Slow } from "../components/Slow";
 import { SoundToggle } from "../components/Toggles";
@@ -750,6 +751,7 @@ function Game({ account }: { account: Account }) {
                 {history && <ShareResult m={m} history={history} />}
               </div>
             )}
+            <WagerPanel m={m} account={account} />
             {history && (
               <details className="panel more">
                 <summary>Public record: what everyone else can see</summary>

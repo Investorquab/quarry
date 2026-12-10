@@ -190,6 +190,7 @@ const TESTS: [string, string][] = [
   ["Timeouts", "a side that stalls loses; nobody can be stalled out while a round is settling"],
   ["Route check", "the published route matches the plaintext rules, can't be forged, is published once"],
   ["Parity", "a whole chase on the real map gives the same result as the plaintext rules in @quarry/core"],
+  ["Wagers", "friends' stakes stay secret, the winner takes the smaller stake, a lone stake comes back, one payout"],
 ];
 
 const FHE_OPS: { op: string; what: string }[] = [
@@ -206,6 +207,10 @@ const FHE_OPS: { op: string; what: string }[] = [
   {
     op: "FHE.makePubliclyDecryptable",
     what: "marks the one public bit a round (caught or not), the cover squares and, at the end, the route and the hounds' sniffs",
+  },
+  {
+    op: "FHE.min · add · sub",
+    what: "settles a wager between friends: the winner takes the smaller stake, and nobody learns either one",
   },
   {
     op: "FHE.checkSignatures",
