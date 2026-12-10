@@ -216,6 +216,27 @@ round of every step. If anything disagrees, it shows nothing. Covered by
 of the route against the contract, but the exact squares still come from the archive. To verify them
 too, the browser would have to decrypt the route's public handles again through the relayer.
 
+## After the audit: Quarry v3
+
+Our strict review after the audit scored fairness low: the contract drew the den, dashes were public,
+and nobody could check the house hounds. Quarry v3 (Sepolia `0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2`,
+with Royal Seals at `0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32`) changes the rules, and we attacked the
+new parts the same way:
+
+- **You pick your den**, as an encrypted index into eight. Tests: only the player can read it, it can't be
+  publicly decrypted during the chase, an index past the last is den 0, and the FHE cost is the same
+  whichever den is picked.
+- **Dashes are hidden.** Every turn is two encrypted steps; the second counts only as a dash, against an
+  encrypted count of dashes left. Tests: a dash and a move emit the same events and the same number of
+  step handles at the same HCU; nobody but the player can read the count; sending a second step every
+  round still gives only two dashes; `publishRoute` counts the dashes in the route too.
+- **Sniff answers become public at the end**, so the replay page re-runs the house plan in the browser
+  (`checkHouseHounds`). Tests: secret during the chase, public after; a chase played to plan matches
+  every round; a hound that leaves the plan is named at its round.
+
+Played end to end on the local chain in an emulated iPhone 13: den picked, a dash spent (the button went
+from 2 left to 1), the chase finished, and the replay confirmed the house hounds in all 6 rounds.
+
 ## Attacks that failed
 
 All of these are in the test suites and run on every push:
@@ -261,14 +282,13 @@ All of these are in the test suites and run on every push:
 - **What the game reveals by design:**
   - whether you were caught, each round;
   - your square on cover rounds 3 and 6;
-  - whether you dashed;
   - your whole route once the chase ends.
     The hounds' sniffs, the caught bits and the public moves let a good hound narrow down where you are;
     that is the game.
-- **The den draw.** It uses `FHE.randEuint8` on chain; nobody, including us, can check that draw
-  independently.
 - **The hounds.** The house hounds are a bot on our server. It can only read what a human hound player
-  could, and the contract checks every hound move.
+  could, and the contract checks every hound move. Since v3, anyone can also replay a solo house chase's
+  hounds after it ends and check they followed the published plan; pack chases plan for every player at
+  once, so they can't be checked one chase at a time.
 - **Faucet abuse.** Someone with many IP addresses can claim faucet gas more often. The daily cap
   bounds the loss.
 - **Names.** They allow letters from any script, so look-alike names (a Cyrillic "А" for a Latin
@@ -282,7 +302,7 @@ All of these are in the test suites and run on every push:
 
 These need the owner:
 
-1. **Deploy the service and web app** from main (F-2, F-3, F-4 to F-8, F-10, D-1).
+1. **Deploy the service and web app** from main (F-2, F-3, F-4 to F-8, F-10, D-1, and Quarry v3: the live site still points at the v2 contract until then).
 2. **Update Caddy** on the server with the new `deploy/Caddyfile` headers (F-9).
 
 ## Re-run the audit's tests

@@ -14,10 +14,10 @@ chase ends, your whole route is published with a decryption proof and re-checked
 |                            |                                                                                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Play**                   | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet |
-| **Contract (Sepolia)**     | [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)                  |
-| **Royal Seals (ERC-7984)** | [`0xF706F67bb28c6850bdFC515A0c23743231008e48`](https://sepolia.etherscan.io/address/0xF706F67bb28c6850bdFC515A0c23743231008e48)                  |
+| **Contract (Sepolia)**     | [`0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2`](https://sepolia.etherscan.io/address/0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2)                  |
+| **Royal Seals (ERC-7984)** | [`0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32`](https://sepolia.etherscan.io/address/0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32)                  |
 | **Source**                 | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol), [`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol)                       |
-| **Tests**                  | 94 contract tests on the FHEVM mock, 96 unit tests, run on every push                                                                            |
+| **Tests**                  | 103 contract tests on the FHEVM mock, 100 unit tests, run on every push                                                                          |
 
 ![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
 
@@ -58,9 +58,9 @@ reveals one bit per round with a proof. The secret never leaves encryption until
 | Rule           | What happens                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | **The map**    | Heath: 8×8 squares, with thickets and cliffs you can't cross.                                                             |
-| **Your den**   | You start in one of four dens. The contract picks which with encrypted randomness. Only you can decrypt it.               |
+| **Your den**   | You pick one of eight dens. Your choice is encrypted in your browser: nobody else learns which.                           |
 | **Your turn**  | Step north, south, west or east, or hold. The move is encrypted in your browser.                                          |
-| **Dash**       | Twice a chase, take two secret steps in one turn. Everyone sees that you dashed, not where.                               |
+| **Dash**       | Twice a chase, take two secret steps in one turn. Nobody sees when you dash, or how many you have left.                   |
 | **The hounds** | They move in the open, up to two squares each. One may **sniff**: are you within two squares? Only they learn the answer. |
 | **Each round** | One public bit: did a hound land on you? Decrypted with a KMS proof the contract checks.                                  |
 | **Cover**      | At the end of rounds 3 and 6 your square is shown to everyone, once.                                                      |
@@ -70,6 +70,10 @@ When the chase ends, the den and every step are publicly decrypted with one proo
 checks the proof, then replays the route in the clear: each step a hold, or one step to an open square
 that no hound stood on that round. Every chase has a replay page that draws the route and shows the
 check.
+
+The hounds' sniff answers become public when the chase ends too. The replay page then replays the
+house hounds' published plan in your browser, round by round, from public facts only: if every move
+matches, the house could not have used your hidden square.
 
 ![The replay of a finished chase: every step ticked as checked on chain](docs/screenshots/replay.png)
 
@@ -141,12 +145,12 @@ All of the game logic below runs in [`Quarry.sol`](contracts/contracts/Quarry.so
 
 | Operation                                     | What it does in Quarry                                                                             |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `FHE.randEuint8`                              | draws the den from four, encrypted, so only the player knows it until the chase ends               |
+| `FHE.select` over `eq`                        | puts the player in the den they picked, from their encrypted choice of eight                       |
 | `FHE.fromExternal`                            | takes the encrypted move from the browser, with a proof the player made the ciphertext             |
 | `FHE.select`, `eq`, `and`, `shr`, `shl`, `or` | work out the next square under encryption; walls, edges and hounds hold the player in place        |
 | `FHE.le` on encrypted distances               | answers a sniff: is the hider within two squares of this hound?                                    |
 | `FHE.allow`                                   | lets only the player read their square, and only the hounds read a sniff                           |
-| `FHE.makePubliclyDecryptable`                 | marks the one public bit a round, the cover squares, and at the end the den and route              |
+| `FHE.makePubliclyDecryptable`                 | marks the one public bit a round, the cover squares, and at the end the den, route and sniffs      |
 | `FHE.checkSignatures`                         | accepts a decrypted result only with the Zama KMS signatures over exactly those handles and values |
 
 **A secret move, checked blind.** The next square is computed with `FHE.select`, and the same
@@ -172,7 +176,7 @@ FHE.makePubliclyDecryptable(caught);
 
 **Faster rounds.** Anyone can settle a round by submitting the decrypted bit with its proof. The
 player's browser already knows whether they were caught (it knows their square), so as soon as the
-hounds land it lets them move. `settleAndMove` / `settleAndDash` then settle the last round and make
+hounds land it lets them move. `settleAndMove` then settles the last round and make
 the next secret move in one transaction. That saves a block per round, and it handles the race with
 the house: if the round was already settled, it only moves.
 
@@ -259,7 +263,8 @@ true answers, and the contract, whose source is here.
 
 **You don't have to trust our server.** It plays the house hounds and can read only what a human
 hound player could: the sniff answers. It can't read your square, and it can't invent a result,
-because the contract needs the KMS signatures. If either side stalls past the 15-minute turn timeout,
+because the contract needs the KMS signatures. After the chase, anyone can replay its hounds from
+public facts and check they followed the published plan. If either side stalls past the 15-minute turn timeout,
 anyone can end the chase against it.
 
 We attacked our own build before submission: the contracts, the API, the web app under a failing
@@ -275,10 +280,11 @@ Quarry has been internally audited only, not by a third party.
 pnpm check   # build, lint, typecheck and every test; runs in CI on every push
 ```
 
-- **94 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
+- **103 contract tests** on the FHEVM mock (`pnpm --filter @quarry/contracts test`):
   - moves: every direction, edges, walls, stepping onto a hound;
   - equal HCU cost for every direction, legal or not;
-  - dashes;
+  - your den: picked under encryption, unreadable by others, the same FHE cost whichever den;
+  - dashes: hidden (a dash and a move look the same on chain), an encrypted count stops a third;
   - hound moves: reach, walls, corners;
   - sniff privacy: only the hounds can decrypt;
   - den privacy: hidden from hounds and strangers;
@@ -291,10 +297,11 @@ pnpm check   # build, lint, typecheck and every test; runs in CI on every push
     for a timeout, an unchecked route or hounds the player ran, confidential transfers, an overdrawn
     transfer sends nothing;
   - the audit's attacks: borrowed or replayed encrypted inputs, replayed KMS proofs, reading the fox
-    as the hounds, acting on a finished chase.
-- **96 unit tests** (Vitest):
+    as the hounds, acting on a finished chase, sniff answers kept secret until the end.
+- **100 unit tests** (Vitest):
   - the rules and the hounds' AI;
-  - client helpers, including the shuffled multi-move seal;
+  - client helpers, including the shuffled multi-move seal and the den sealed with the first moves;
+  - the house hound check: a chase played to plan matches, a hound that leaves the plan is named;
   - the service: drip limits and reserve, leaderboard, settle grace, the house's moves, packs and names,
     the event archive (pruned blocks, fallback RPCs, retrying skipped blocks, a restart);
   - the audit's API attacks: request floods, spoofed proxy headers, oversized bodies;
