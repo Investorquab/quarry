@@ -1400,7 +1400,7 @@ export const SEALS_ABI = [
     outputs: [
       {
         internalType: "bool",
-        name: "",
+        name: "paid",
         type: "bool",
       },
     ],

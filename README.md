@@ -11,12 +11,13 @@ chase ends, your whole route is published with a decryption proof and re-checked
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![network](https://img.shields.io/badge/network-Sepolia-purple)
 
-|                        |                                                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Play**               | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet |
-| **Contract (Sepolia)** | [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)                  |
-| **Source**             | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol)                                                                               |
-| **Tests**              | 71 contract tests on the FHEVM mock, 76 unit tests, run on every push                                                                            |
+|                            |                                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Play**                   | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet |
+| **Contract (Sepolia)**     | [`0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7`](https://sepolia.etherscan.io/address/0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7)                  |
+| **Royal Seals (ERC-7984)** | [`0xE11a56b37c44EAEfa4B4C68CC6E8d56877949800`](https://sepolia.etherscan.io/address/0xE11a56b37c44EAEfa4B4C68CC6E8d56877949800)                  |
+| **Source**                 | [`contracts/contracts/Quarry.sol`](contracts/contracts/Quarry.sol), [`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol)                       |
+| **Tests**                  | 80 contract tests on the FHEVM mock, 81 unit tests, run on every push                                                                            |
 
 ![Playing a chase: the hounds of the Royal Hunt, the move pad, and the squares the hounds think you could be on](docs/screenshots/play.png)
 

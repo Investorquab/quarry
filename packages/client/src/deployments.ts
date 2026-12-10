@@ -3,5 +3,6 @@ export const DEPLOYMENTS: Record<string, { address: string; fromBlock: number; s
   sepolia: {
     address: "0x4e0c68e4A34CE23E1321EaFAa32B32E1DD605fd7",
     fromBlock: 12296037,
+    seals: "0xE11a56b37c44EAEfa4B4C68CC6E8d56877949800",
   },
 };
