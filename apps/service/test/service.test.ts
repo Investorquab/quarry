@@ -72,7 +72,7 @@ describe("StatsIndexer and EventArchive", () => {
   const events = [
     ev(1, "MatchCreated", [1n, A, B]),
     ev(2, "MatchCreated", [2n, B, A]),
-    ev(3, "QuarryMoved", [1n, 1, true]),
+    ev(3, "QuarryMoved", [1n, 1]),
     ev(5, "RoundSettled", [1n, 1, true]),
     ev(5, "MatchEnded", [1n, 2, 1]),
     ev(6, "RouteChecked", [1n, true, 0, [], []]),
@@ -273,7 +273,7 @@ describe("decideTurn", () => {
     phase: Phase.HoundTurn,
     outcome: Outcome.None,
     round: 1,
-    dashesLeft: 2,
+    dashesLeft: "0x",
     houndCells: start,
     lastAction: 0,
     routeChecked: false,
@@ -286,7 +286,7 @@ describe("decideTurn", () => {
   });
 
   it("moves every hound at most two steps and picks a valid sniffer", () => {
-    const h: MatchHistory = linkHounds({ id: 1n, rounds: [{ round: 1, dashed: false, txs: [] }] }, start);
+    const h: MatchHistory = linkHounds({ id: 1n, rounds: [{ round: 1, moved: true, txs: [] }] }, start);
     const t = decideTurn(HEATH, dist, state(), h, new Map());
     t.cells.forEach((c, i) => expect(manhattan(c, start[i])).toBeLessThanOrEqual(2));
     expect([0, 1, 2, 255]).toContain(t.sniffer);
@@ -298,8 +298,8 @@ describe("decideTurn", () => {
       {
         id: 1n,
         rounds: [
-          { round: 1, dashed: false, houndsAfter: cells, sniffer: 255, caught: false, cover: 56, txs: [] },
-          { round: 2, dashed: false, txs: [] },
+          { round: 1, moved: true, houndsAfter: cells, sniffer: 255, caught: false, cover: 56, txs: [] },
+          { round: 2, moved: true, txs: [] },
         ],
       },
       start,

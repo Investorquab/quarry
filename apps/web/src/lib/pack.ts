@@ -6,6 +6,7 @@ import { API } from "./env";
 import { NET } from "./env";
 import { confirm, readOnlyQuarry, send } from "./chain";
 import { ensureGas } from "./gas";
+import { sealStart } from "./seal";
 import { matchKey } from "../game/useChase";
 
 /**
@@ -76,9 +77,11 @@ export async function joinPack(
 ): Promise<Pack> {
   onStatus("Getting free test gas…");
   await ensureGas(account.address);
-  onStatus("Drawing your den with on-chain randomness…");
+  onStatus("Sealing your den (a random one of the eight; only you will know which)…");
+  const sealed = await sealStart(account.address);
+  const den = crypto.getRandomValues(new Uint32Array(1))[0] % sealed.den.handles.length;
   const c = quarryContract(NET.quarry, account.signer);
-  const rc = await confirm(await send(c, "createMatch", ZeroAddress));
+  const rc = await confirm(await send(c, "createMatch", ZeroAddress, sealed.den.handles[den], sealed.den.proof));
   const ev = rc.logs.map((l) => c.interface.parseLog(l)).find((e) => e?.name === "MatchCreated");
   const matchId: string = ev!.args.matchId.toString();
   localStorage.setItem(matchKey(account.address), matchId);

@@ -17,6 +17,8 @@ export interface CoachInput {
   /** Squares the hounds think the player could be on. */
   possible?: number;
   dashing: boolean;
+  /** Dashes the player has left (secret: only they know it). */
+  dashesLeft?: number;
   planned?: number;
   /** A friend plays the hounds, not the house bots. */
   friend?: boolean;
@@ -31,7 +33,7 @@ function lastSniff(h: MatchHistory | undefined) {
   return { round: r.round, hound: r.sniffer, cell: r.houndsAfter[r.sniffer] };
 }
 
-export function coach({ m, history, at, possible, dashing, planned, friend }: CoachInput): CoachLine {
+export function coach({ m, history, at, possible, dashing, dashesLeft, planned, friend }: CoachInput): CoachLine {
   const rounds = HEATH.rounds;
   if (m.phase === Phase.Ended) {
     switch (m.outcome) {
@@ -95,8 +97,8 @@ export function coach({ m, history, at, possible, dashing, planned, friend }: Co
       tone: "act",
       title: "Your cover broke: everyone sees where you were.",
       body:
-        m.dashesLeft > 0
-          ? `The square you ended last round on is public. Get away from it: a Dash moves you two squares (${m.dashesLeft} left).`
+        (dashesLeft ?? 0) > 0
+          ? `The square you ended last round on is public. Get away from it: a secret Dash moves you two squares (${dashesLeft} left).`
           : "The square you ended last round on is public. Get away from it.",
     };
   }

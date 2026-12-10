@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { HEATH, Trail, quarryStep, sniffAnswer, type Dir } from "@quarry/core";
+import { HEATH, Trail, distances, planHoundTurn, quarryStep, reach, rng, sniffAnswer, type Dir } from "@quarry/core";
 import {
   NO_SNIFF,
+  checkHouseHounds,
   isNotReady,
   tryToFind,
   type Fhe,
@@ -22,12 +23,12 @@ describe("linkHounds", () => {
     const h = history([
       {
         round: 1,
-        dashed: false,
+        moved: true,
         houndsAfter: [26, 28, 36],
         sniffer: NO_SNIFF,
         caught: false,
       },
-      { round: 2, dashed: true },
+      { round: 2, moved: true },
     ]);
     expect(h.rounds[0].houndsBefore).toEqual(START);
     expect(h.rounds[1].houndsBefore).toEqual([26, 28, 36]);
@@ -35,10 +36,10 @@ describe("linkHounds", () => {
 });
 
 describe("trailFrom", () => {
-  it("starts from the four dens and grows by one step per move", () => {
-    const t = trailFrom(HEATH, history([{ round: 1, dashed: false }]), new Map());
+  it("starts from the eight dens and grows by one step per move", () => {
+    const t = trailFrom(HEATH, history([{ round: 1, moved: true }]), new Map());
     const expected = new Trail(HEATH);
-    expected.quarryMoved(false, START);
+    expected.quarryMoved(START);
     expect([...t.possible].sort()).toEqual([...expected.possible].sort());
   });
 
@@ -60,7 +61,7 @@ describe("trailFrom", () => {
       sniffs.set(i + 1, sniffAnswer(HEATH, at, hounds[0]));
       rounds.push({
         round: i + 1,
-        dashed: false,
+        moved: true,
         houndsAfter: hounds,
         sniffer: 0,
         caught: false,
@@ -78,7 +79,7 @@ describe("trailFrom", () => {
       history([
         {
           round: 1,
-          dashed: false,
+          moved: true,
           houndsAfter: [26, 28, 36],
           sniffer: NO_SNIFF,
         },
@@ -86,8 +87,70 @@ describe("trailFrom", () => {
       new Map(),
     );
     const expected = new Trail(HEATH);
-    expected.quarryMoved(false, START);
+    expected.quarryMoved(START);
     expect(t.possible.size).toBe(expected.possible.size);
+  });
+});
+
+describe("checkHouseHounds", () => {
+  /** Play a chase with the house plan on both sides of the check, the Quarry wandering at random. */
+  function played(rounds: number, tamper?: number) {
+    const dist = distances(HEATH);
+    const trail = new Trail(HEATH);
+    let at = HEATH.dens[3];
+    let hounds = START;
+    const recs: Omit<RoundRecord, "txs" | "houndsBefore">[] = [];
+    const sniffs = new Map<number, boolean>();
+    const r = rng(11);
+    for (let round = 1; round <= rounds; round++) {
+      at = quarryStep(HEATH, at, Math.floor(r() * 5) as Dir, hounds);
+      trail.quarryMoved(hounds);
+      const plan = planHoundTurn(HEATH, dist, hounds, trail);
+      let cells = plan.cells;
+      if (round === tamper) {
+        // the house "peeks": a hound jumps next to the Quarry's real square instead of following the plan
+        const peek = reach(HEATH, cells[0], HEATH.houndSteps).find((c) => c !== cells[0] && !cells.includes(c))!;
+        cells = [peek, cells[1], cells[2]];
+      }
+      const sniffer = plan.sniffer < 0 ? NO_SNIFF : plan.sniffer;
+      if (sniffer !== NO_SNIFF) {
+        const near = sniffAnswer(HEATH, at, cells[sniffer]);
+        sniffs.set(round, near);
+        trail.sniffed(cells[sniffer], near);
+      }
+      const caught = cells.includes(at);
+      const cover = HEATH.coverRounds.includes(round) ? at : undefined;
+      recs.push({ round, moved: true, houndsAfter: cells, sniffer, caught, cover });
+      if (caught) break;
+      trail.notCaught(cells);
+      if (cover !== undefined) trail.brokeCover(cover);
+      hounds = cells;
+    }
+    return { h: history(recs), sniffs };
+  }
+
+  it("matches every round of hounds that played the published plan", () => {
+    const { h, sniffs } = played(HEATH.rounds);
+    const c = checkHouseHounds(HEATH, h, sniffs);
+    expect(c.differs).toBeUndefined();
+    expect(c.stopped).toBeUndefined();
+    expect(c.matched).toBe(h.rounds.length);
+  });
+
+  it("names the first round where the hounds left the plan", () => {
+    const { h, sniffs } = played(HEATH.rounds, 3);
+    const c = checkHouseHounds(HEATH, h, sniffs);
+    expect(c.differs?.round).toBe(3);
+    expect(c.matched).toBe(2);
+  });
+
+  it("stops, without a verdict, where a sniff answer is not public yet", () => {
+    const { h, sniffs } = played(HEATH.rounds);
+    const first = [...sniffs.keys()][0];
+    sniffs.delete(first);
+    const c = checkHouseHounds(HEATH, h, sniffs);
+    expect(c.differs).toBeUndefined();
+    expect(c.stopped).toContain(`round ${first}`);
   });
 });
 
@@ -101,9 +164,9 @@ describe("isNotReady", () => {
 
 describe("pickFromPack", () => {
   const pack = { handles: ["n", "s", "w", "e", "h", "n2", "s2", "w2", "e2", "h2"], proof: "0xp" };
-  it("picks one handle for a move and one from each half for a dash", async () => {
+  it("always picks two handles: a move's second step is the hold from the second half", async () => {
     const { pickFromPack } = await import("../src/index.js");
-    expect(pickFromPack(pack, [3]).handles).toEqual(["e"]);
+    expect(pickFromPack(pack, [3]).handles).toEqual(["e", "h2"]);
     expect(pickFromPack(pack, [0, 0]).handles).toEqual(["n", "n2"]);
     expect(pickFromPack(pack, [2, 1]).proof).toBe("0xp");
   });
@@ -148,6 +211,18 @@ describe("encryptPacks", () => {
       });
     }
     expect(positions.size).toBe(40); // every handle used once
+  });
+
+  it("seals the eight den choices with the first moves under the same single proof", async () => {
+    const { encryptStartPacks } = await import("../src/index.js");
+    const { fhe, sealed } = fake();
+    const { den, packs } = await encryptStartPacks(fhe as never, "0xc", "0xu", 4);
+    expect(sealed).toHaveLength(1);
+    expect(sealed[0]).toHaveLength(48);
+    expect(den.proof).toBe(packs[0].proof);
+    den.handles.forEach((h, k) => expect(decode(h).value).toBe(k));
+    const positions = new Set([...den.handles, ...packs.flatMap((p) => p.handles)].map((h) => decode(h).pos));
+    expect(positions.size).toBe(48);
   });
 
   it("puts the directions in a random order, so a handle's index says nothing", async () => {

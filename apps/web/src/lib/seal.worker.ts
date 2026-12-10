@@ -3,15 +3,17 @@
  * Seals packs of encrypted moves (several moves under one proof) away from the page. Encrypting and proving a pack is about ten
  * seconds of WASM work; on the page's own thread it froze the board and every animation meanwhile.
  */
-import { encryptPacks, type DirPack, type Fhe } from "@quarry/client";
+import { encryptPacks, encryptStartPacks, type DirPack, type Fhe } from "@quarry/client";
 
 export interface SealRequest {
   id: number;
   rpcUrl: string;
   contract: string;
   user: string;
+  /** The chase's first seal: the eight den choices too. */
+  start?: boolean;
 }
-export type SealReply = { id: number; packs: DirPack[] } | { id: number; error: string };
+export type SealReply = { id: number; packs: DirPack[]; den?: DirPack } | { id: number; error: string };
 
 let fhe: Promise<Fhe> | undefined;
 
@@ -32,8 +34,14 @@ self.onmessage = async (e: MessageEvent<SealRequest | { warm: string }>) => {
     return;
   }
   try {
-    const packs = await encryptPacks(await load(msg.rpcUrl), msg.contract, msg.user);
-    self.postMessage({ id: msg.id, packs } satisfies SealReply);
+    const inst = await load(msg.rpcUrl);
+    if (msg.start) {
+      const { den, packs } = await encryptStartPacks(inst, msg.contract, msg.user);
+      self.postMessage({ id: msg.id, packs, den } satisfies SealReply);
+    } else {
+      const packs = await encryptPacks(inst, msg.contract, msg.user);
+      self.postMessage({ id: msg.id, packs } satisfies SealReply);
+    }
   } catch (err) {
     self.postMessage({ id: msg.id, error: err instanceof Error ? err.message : String(err) } satisfies SealReply);
   }

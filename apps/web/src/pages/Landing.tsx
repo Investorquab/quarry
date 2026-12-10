@@ -169,9 +169,9 @@ function useSettings() {
 
 const RULES: [string, string][] = [
   ["The map", "Heath: 8 by 8 squares, with thickets and cliffs you can't cross."],
-  ["Your den", "You start in one of four dens near the edges. The contract picks which, with encrypted randomness."],
+  ["Your den", "You pick one of eight dens near the edges. Your choice is encrypted: nobody else learns which."],
   ["Your turn", "Step north, south, west or east, or hold. You can't step onto a wall or a hound."],
-  ["Dash", "Twice a chase, take two secret steps in one turn. Everyone sees that you dashed, not where."],
+  ["Dash", "Twice a chase, take two secret steps in one turn. Nobody sees when you dash, or how many you have left."],
   ["The hounds", "They move in the open, up to two squares each. One may sniff: are you within two squares?"],
   ["Cover", "At the end of rounds 3 and 6 your square is shown to everyone, once."],
   ["The end", "A hound lands on you and you're caught. Survive 8 rounds and you escape."],
@@ -179,7 +179,8 @@ const RULES: [string, string][] = [
 
 const TESTS: [string, string][] = [
   ["Moves", "every direction, map edges, stepping onto a hound, the same FHE cost whether the move is legal or not"],
-  ["Dashes", "two secret steps, announced but not located, at most two a chase"],
+  ["Dashes", "every turn is two sealed steps, so a dash looks like a move; an encrypted count stops a third"],
+  ["Your den", "picked from eight under encryption, unreadable by the hounds, the same FHE cost whichever den"],
   ["Hounds", "at most two steps through open cells, no walls, no cutting corners, sniffs answered privately"],
   ["Settling", "the caught bit and cover cells need a valid KMS proof; forged results are rejected"],
   [
@@ -193,8 +194,8 @@ const TESTS: [string, string][] = [
 
 const FHE_OPS: { op: string; what: string }[] = [
   {
-    op: "FHE.randEuint8",
-    what: "draws your den from the four, encrypted, so only you know it until the chase ends",
+    op: "FHE.select · eq",
+    what: "puts you in the den you picked, from your encrypted choice, so only you know it until the chase ends",
   },
   { op: "FHE.fromExternal", what: "takes your encrypted move from the browser, with a proof you made the ciphertext" },
   {
@@ -204,7 +205,7 @@ const FHE_OPS: { op: string; what: string }[] = [
   { op: "FHE.allow", what: "lets only you read your square, and only the hounds read a sniff" },
   {
     op: "FHE.makePubliclyDecryptable",
-    what: "marks the one public bit a round (caught or not), the cover squares and, at the end, the route",
+    what: "marks the one public bit a round (caught or not), the cover squares and, at the end, the route and the hounds' sniffs",
   },
   {
     op: "FHE.checkSignatures",

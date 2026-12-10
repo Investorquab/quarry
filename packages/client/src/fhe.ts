@@ -45,10 +45,21 @@ export interface Encrypted {
   proof: string;
 }
 
-/** Encrypt one or two directions for a move or a dash. */
+/** The second step of a turn that is not a dash. */
+export const HOLD_STEP = 4;
+
+/**
+ * Encrypt a turn: [dir] for a plain move or [first, second] for a dash. A turn is always two values,
+ * so a plain move sends a hold as its second step and looks the same on chain as a dash.
+ */
 export async function encryptDirs(fhe: Fhe, contract: string, user: string, dirs: number[]): Promise<Encrypted> {
+  return encryptValues(fhe, contract, user, [dirs[0], dirs[1] ?? HOLD_STEP]);
+}
+
+/** Encrypt a list of 8-bit values under one proof. */
+async function encryptValues(fhe: Fhe, contract: string, user: string, values: number[]): Promise<Encrypted> {
   const input = fhe.createEncryptedInput(contract, user);
-  for (const d of dirs) input.add8(d);
+  for (const v of values) input.add8(v);
   const out = await input.encrypt();
   return {
     handles: out.handles.map((h) => hexlify(h)),
@@ -188,15 +199,43 @@ export async function encryptPacks(
   user: string,
   moves = MOVES_PER_SEAL,
 ): Promise<DirPack[]> {
-  const n = moves * 10;
-  const slot = shuffled(n); // logical item i (move i/10, direction i%5) is encrypted at position slot[i]
+  return (await sealPacks(fhe, contract, user, moves, false)).packs;
+}
+
+/** The eight den choices, encrypted: handles[i] holds den index i. */
+export type DenPack = DirPack;
+
+/**
+ * The first seal of a chase: the eight den choices and the first moves under one proof, so choosing a
+ * den costs no extra proving. The order is shuffled the same way, so the den handle sent says nothing.
+ */
+export async function encryptStartPacks(
+  fhe: Fhe,
+  contract: string,
+  user: string,
+  moves = MOVES_PER_SEAL,
+): Promise<{ den: DenPack; packs: DirPack[] }> {
+  const out = await sealPacks(fhe, contract, user, moves, true);
+  return { den: out.den!, packs: out.packs };
+}
+
+async function sealPacks(fhe: Fhe, contract: string, user: string, moves: number, withDen: boolean) {
+  const dens = withDen ? 8 : 0;
+  const n = moves * 10 + dens;
+  // logical item i: moves first (move i/10, direction i%5), then den index i - moves*10;
+  // it is encrypted at position slot[i]
+  const slot = shuffled(n);
   const values = new Array<number>(n);
-  for (let i = 0; i < n; i++) values[slot[i]] = i % 5;
-  const e = await encryptDirs(fhe, contract, user, values);
-  return Array.from({ length: moves }, (_, m) => ({
+  for (let i = 0; i < n; i++) values[slot[i]] = i < moves * 10 ? i % 5 : i - moves * 10;
+  const e = await encryptValues(fhe, contract, user, values);
+  const packs = Array.from({ length: moves }, (_, m) => ({
     handles: Array.from({ length: 10 }, (_, k) => e.handles[slot[m * 10 + k]]),
     proof: e.proof,
   }));
+  const den = withDen
+    ? { handles: Array.from({ length: dens }, (_, k) => e.handles[slot[moves * 10 + k]]), proof: e.proof }
+    : undefined;
+  return { packs, den };
 }
 
 /** One pack (kept for scripts and tests): a single move, still in a random order. */
@@ -204,10 +243,14 @@ export async function encryptPack(fhe: Fhe, contract: string, user: string): Pro
   return (await encryptPacks(fhe, contract, user, 1))[0];
 }
 
-/** The handles for a move ([dir]) or a dash ([first, second]) out of a pack. */
+/** The two handles of a turn out of a pack: [dir] (a plain move, second step a hold) or [first, second]. */
 export function pickFromPack(pack: DirPack, dirs: number[]): Encrypted {
-  const h = dirs.length > 1 ? [pack.handles[dirs[0]], pack.handles[5 + dirs[1]]] : [pack.handles[dirs[0]]];
-  return { handles: h, proof: pack.proof };
+  return { handles: [pack.handles[dirs[0]], pack.handles[5 + (dirs[1] ?? HOLD_STEP)]], proof: pack.proof };
+}
+
+/** Encrypt the index (0-7) of the den the Quarry starts in. Only the Quarry can read it back. */
+export async function encryptDen(fhe: Fhe, contract: string, user: string, index: number): Promise<Encrypted> {
+  return encryptValues(fhe, contract, user, [index]);
 }
 
 /** What happened when a stranger asked to read the Quarry's hidden cell. */

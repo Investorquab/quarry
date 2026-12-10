@@ -12,6 +12,7 @@ import {
   LOCALHOST,
   Outcome,
   Phase,
+  encryptDen,
   encryptDirs,
   lowFees,
   quarryContract,
@@ -39,7 +40,8 @@ async function main() {
   const me = new Decryptor(fhe, addr, guest);
   const t0 = Date.now();
 
-  const rc = await (await c.createMatch(ZeroAddress, await lowFees(provider))).wait();
+  const den = await encryptDen(fhe, addr, guest.address, Math.floor(Math.random() * 8));
+  const rc = await (await c.createMatch(ZeroAddress, den.handles[0], den.proof, await lowFees(provider))).wait();
   const id: bigint = c.interface.parseLog(rc!.logs[rc!.logs.length - 1])!.args.matchId;
   let at = Number(await me.decryptOne((await readMatch(c, id)).den));
   console.log(`match ${id}, den ${at}`);
@@ -57,7 +59,7 @@ async function main() {
       Math.min(...m.houndCells.map((h) => manhattan(quarryStep(HEATH, at, d, m.houndCells), h)));
     const dir = [...options, Dir.HOLD as Dir].reduce((a, b) => (score(b) > score(a) ? b : a));
     const enc = await encryptDirs(fhe, addr, guest.address, [dir]);
-    await (await c.move(id, enc.handles[0], enc.proof, await lowFees(provider))).wait();
+    await (await c.move(id, enc.handles[0], enc.handles[1], enc.proof, await lowFees(provider))).wait();
     at = quarryStep(HEATH, at, dir, m.houndCells);
     const pos = Number(await me.decryptOne((await readMatch(c, id)).pos));
     if (pos !== at) throw new Error(`contract says ${pos}, rules say ${at}`);

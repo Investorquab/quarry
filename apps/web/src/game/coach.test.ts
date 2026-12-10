@@ -10,7 +10,7 @@ const base: MatchState = {
   phase: Phase.QuarryTurn,
   outcome: Outcome.None,
   round: 1,
-  dashesLeft: 2,
+  dashesLeft: "0x",
   houndCells: [...HEATH.houndStarts] as [number, number, number],
   lastAction: 0,
   routeChecked: false,
@@ -45,7 +45,7 @@ describe("coach", () => {
   });
 
   it("tells the player whether the last sniff smelled them", () => {
-    const h = hist([{ round: 1, txs: [], dashed: false, houndsAfter: [27, 28, 36], sniffer: 0, caught: false }]);
+    const h = hist([{ round: 1, txs: [], moved: true, houndsAfter: [27, 28, 36], sniffer: 0, caught: false }]);
     expect(coach({ m: at(2), history: h, at: 26, dashing: false }).title).toMatch(/smelled you/); // C4, next to D4
     expect(coach({ m: at(2), history: h, at: 0, dashing: false }).title).toMatch(/smelled nothing/);
   });

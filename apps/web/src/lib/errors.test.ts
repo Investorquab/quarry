@@ -28,7 +28,9 @@ describe("friendly", () => {
     const data = new Interface(QUARRY_ABI).encodeErrorResult("WrongPhase", [1, 2]);
     const e = { shortMessage: "execution reverted (unknown custom error)", info: { error: { data } } };
     expect(friendly(e)).toMatch(/turn is already over/);
-    expect(friendly({ data: new Interface(QUARRY_ABI).encodeErrorResult("NoDashesLeft", []) })).toMatch(/no dashes/);
+    expect(friendly({ data: new Interface(QUARRY_ABI).encodeErrorResult("AlreadyChecked", []) })).toMatch(
+      /already published/,
+    );
   });
   it("shows the wallet's own words when ethers can't read its error", () => {
     const e = {

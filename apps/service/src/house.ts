@@ -68,7 +68,7 @@ export interface HouseOptions {
 const PACK_LOBBY_MS = 10 * 60_000;
 
 /** The player calls that can start a hounds' turn. */
-const EARLY_CALLS = new Set(["move", "dash", "settleAndMove", "settleAndDash"]);
+const EARLY_CALLS = new Set(["move", "settleAndMove"]);
 /** Announced moves looked up at once; more are left to the normal loop. */
 const EARLY_MAX_BUSY = 8;
 /** Gas limit for an early hound turn, which can't be estimated before the move lands (Sepolia turns have needed over 1.1M). */
@@ -83,7 +83,6 @@ const EARLY_CLAIM_MS = 30_000;
 /** A pack player's pending move: the round it is for, and what the round before it showed. */
 interface Announced {
   round: number;
-  dashed: boolean;
   /** The round this move settles, if it settles one (then it wasn't caught). */
   settles?: number;
   cover?: number;
@@ -422,7 +421,7 @@ export class House {
           }
           let rec = history.rounds.find((x) => x.round === round);
           if (!rec) history.rounds.push((rec = { round, txs: [] }));
-          rec.dashed = a.dashed;
+          rec.moved = true;
           rec.houndsBefore = m.houndCells;
         }
         for (const cell of trailFrom(this.o.map, history, await this.sniffsFor(m, history)).possible)
@@ -474,7 +473,7 @@ export class House {
   /**
    * The player's move was just broadcast (their browser tells us the hash): send the hounds' turn now
    * instead of after the move lands. The hounds never depend on the move itself (it is encrypted);
-   * they plan from the public history, which the pending move only extends by "moved or dashed" and,
+   * they plan from the public history, which the pending move only extends by "moved" and,
    * if it settles the last round, by the published result. Sent with a slightly lower tip, so in the
    * same block it is ordered after the move; if it lands first it reverts cheaply and the normal
    * loop sends the turn once the move lands, as before.
@@ -538,7 +537,6 @@ export class House {
     if (tx.from.toLowerCase() !== m.quarry.toLowerCase()) return "not the player";
     const pack = this.packFor(id);
     const settles = call.name.startsWith("settleAnd");
-    const dashed = call.name === "dash" || call.name === "settleAndDash";
     let round = m.round;
     let cover: number | undefined;
     // the round may already be settled (by the house, or a lagging read): then the move is just a move
@@ -550,7 +548,7 @@ export class House {
       const clear: string = call.args[1];
       const caught = BigInt(dataSlice(clear, 0, 32)) !== 0n;
       if (pack && (caught || m.round >= this.o.map.rounds)) {
-        this.announced.set(id.toString(), { round: m.round + 1, dashed, ends: true, at: Date.now() });
+        this.announced.set(id.toString(), { round: m.round + 1, ends: true, at: Date.now() });
         await this.stepPack(pack);
         return caught ? "caught: out of the pack" : "last round";
       }
@@ -563,7 +561,6 @@ export class House {
       // a pack's hounds move once everyone has: plan as soon as the last of them has announced
       this.announced.set(id.toString(), {
         round,
-        dashed,
         settles: settling ? m.round : undefined,
         cover,
         at: Date.now(),
@@ -588,7 +585,7 @@ export class House {
     }
     let rec = history.rounds.find((x) => x.round === round);
     if (!rec) history.rounds.push((rec = { round, txs: [] }));
-    rec.dashed = dashed;
+    rec.moved = true;
     rec.houndsBefore = m.houndCells;
     const sniffs = await this.sniffsFor(m, history);
     const turn = decideTurn(this.o.map, this.dist, { ...m, round, phase: Phase.HoundTurn }, history, sniffs);

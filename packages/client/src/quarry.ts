@@ -1,5 +1,5 @@
 import { Contract, toBeHex, zeroPadValue, type ContractRunner, type Filter, type Log, type Provider } from "ethers";
-import { Trail, type GameMap } from "@quarry/core";
+import { Trail, distances, planHoundTurn, type GameMap } from "@quarry/core";
 import { QUARRY_ABI } from "./abi.js";
 
 export const NO_SNIFF = 255;
@@ -34,7 +34,8 @@ export interface MatchState {
   phase: Phase;
   outcome: Outcome;
   round: number;
-  dashesLeft: number;
+  /** Encrypted count of dashes left (a handle): only the Quarry can read it. */
+  dashesLeft: string;
   houndCells: [number, number, number];
   lastAction: number;
   routeChecked: boolean;
@@ -55,7 +56,7 @@ export async function readMatch(c: Contract, id: bigint, blockTag?: number): Pro
     phase: Number(m.phase) as Phase,
     outcome: Number(m.outcome) as Outcome,
     round: Number(m.round),
-    dashesLeft: Number(m.dashesLeft),
+    dashesLeft: m.dashesLeft,
     houndCells: m.houndCells.map(Number) as [number, number, number],
     lastAction: Number(m.lastAction),
     routeChecked: m.routeChecked,
@@ -70,8 +71,8 @@ export async function readMatch(c: Contract, id: bigint, blockTag?: number): Pro
 /** Everything public about one round, gathered from events. */
 export interface RoundRecord {
   round: number;
-  /** Set once the Quarry has moved this round. */
-  dashed?: boolean;
+  /** Set once the Quarry has moved this round. Whether it dashed is secret until the route is out. */
+  moved?: boolean;
   /** Where the hounds stood when the Quarry moved (they block its steps). */
   houndsBefore?: [number, number, number];
   /** Where the hounds went this round, and which one sniffed (or NO_SNIFF). */
@@ -201,7 +202,7 @@ export async function readHistory(
   }
   for (const e of moved) {
     const r = roundOf(Number(e.args.round));
-    r.dashed = e.args.dashed;
+    r.moved = true;
     r.txs.push({ kind: "move", hash: e.transactionHash, block: e.blockNumber });
   }
   for (const e of hounds) {
@@ -250,7 +251,7 @@ export async function readHistory(
 export function linkHounds(h: MatchHistory, start: [number, number, number]): MatchHistory {
   let at = start;
   for (const r of h.rounds) {
-    if (r.dashed !== undefined) r.houndsBefore = at;
+    if (r.moved) r.houndsBefore = at;
     if (r.houndsAfter) at = r.houndsAfter;
   }
   return h;
@@ -264,8 +265,8 @@ export function linkHounds(h: MatchHistory, start: [number, number, number]): Ma
 export function trailFrom(map: GameMap, history: MatchHistory, sniffs: ReadonlyMap<number, boolean>): Trail {
   const trail = new Trail(map);
   for (const r of history.rounds) {
-    if (r.dashed === undefined || !r.houndsBefore) break;
-    trail.quarryMoved(r.dashed, r.houndsBefore);
+    if (!r.moved || !r.houndsBefore) break;
+    trail.quarryMoved(r.houndsBefore);
     if (!r.houndsAfter) break;
     if (r.sniffer !== undefined && r.sniffer !== NO_SNIFF) {
       const near = sniffs.get(r.round);
@@ -300,5 +301,53 @@ export function disagreements(h: MatchHistory, m: MatchState, stepRounds: number
         out.push("steps");
     }
   } else if (h.route) out.push("route published early");
+  return out;
+}
+
+/** How a chase's house hounds compare with the published hound plan, round by round. */
+export interface HoundCheck {
+  /** Rounds whose hound move was replayed and matched. */
+  matched: number;
+  /** The first round where the hounds did something else than the plan, if any. */
+  differs?: { round: number; planned: [number, number, number]; sniffer: number };
+  /** Why the check stopped before the last round (a sniff answer not public yet, say). */
+  stopped?: string;
+}
+
+/**
+ * Replay the house hounds from public facts only: the plan in @quarry/core, the hounds' moves, the
+ * cover reveals, and the sniff answers (public once the chase ends). If every round matches, the
+ * house played the published plan and could not have used the Quarry's hidden square.
+ */
+export function checkHouseHounds(
+  map: GameMap,
+  history: MatchHistory,
+  sniffs: ReadonlyMap<number, boolean>,
+  dist: number[][] = distances(map),
+): HoundCheck {
+  const trail = new Trail(map);
+  const out: HoundCheck = { matched: 0 };
+  for (const r of history.rounds) {
+    if (!r.moved || !r.houndsBefore || !r.houndsAfter) break;
+    trail.quarryMoved(r.houndsBefore);
+    const plan = planHoundTurn(map, dist, r.houndsBefore, trail);
+    const sniffer = plan.sniffer < 0 ? NO_SNIFF : plan.sniffer;
+    if (plan.cells.join() !== r.houndsAfter.join() || sniffer !== r.sniffer) {
+      out.differs = { round: r.round, planned: plan.cells, sniffer };
+      return out;
+    }
+    out.matched++;
+    if (r.sniffer !== undefined && r.sniffer !== NO_SNIFF) {
+      const near = sniffs.get(r.round);
+      if (near === undefined) {
+        out.stopped = `the sniff answer of round ${r.round} is not public yet`;
+        return out;
+      }
+      trail.sniffed(r.houndsAfter[r.sniffer], near);
+    }
+    if (r.caught === undefined || r.caught) break;
+    trail.notCaught(r.houndsAfter);
+    if (r.cover !== undefined) trail.brokeCover(r.cover);
+  }
   return out;
 }

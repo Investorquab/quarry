@@ -15,6 +15,7 @@ import { IsoBoard } from "../components/IsoBoard";
 import { BackLink } from "../components/BackLink";
 import { Loading } from "../components/Slow";
 import { FindQuarry } from "../components/FindQuarry";
+import { HoundCheck } from "../components/HoundCheck";
 import { TxLink } from "../components/TxLink";
 import { ShareResult } from "../components/ShareResult";
 import { readOnlyQuarry } from "../lib/chain";
@@ -205,21 +206,30 @@ export function Chase() {
               : "The route is being published now. This page updates by itself."}
           </p>
         )}
+        {h.route && (
+          <>
+            <h2>The hounds</h2>
+            <HoundCheck m={m} history={h} />
+          </>
+        )}
         <h2>Round by round</h2>
         <div className="record">
           {h.rounds.map((r) => {
             const tx = (k: "move" | "hounds" | "settle") => r.txs.find((t) => t.kind === k)?.hash;
             const steps = stepRounds.flatMap((s, k) => (s === r.round ? [k + 1] : []));
             const passed = steps.length > 0 && steps.every((k) => k <= drawn);
+            // every turn is two sealed steps; the second only moves on a dash (known once the route is out)
+            const dash = !!route && steps.length === 2 && route[steps[1]] !== route[steps[0]];
+            const shown = dash ? steps : steps.slice(0, 1);
             return (
               <div key={r.round} className={`round-rec ${nowRound === r.round ? "now" : ""}`}>
                 <div className="rnum">
                   Round {r.round} {legal && passed && <span className="ok">✓ checked</span>}
                 </div>
-                {r.dashed !== undefined && (
+                {r.moved && (
                   <div className="row">
-                    {r.dashed ? "Dashed" : "Moved"} in secret
-                    {steps.length > 0 && route && `: ${steps.map((k) => label(route[k])).join(" → ")}`}.{" "}
+                    {dash ? "Dashed" : "Moved"} in secret
+                    {shown.length > 0 && route && `: ${shown.map((k) => label(route[k])).join(" → ")}`}.{" "}
                     <TxLink hash={tx("move")}>tx</TxLink>
                   </div>
                 )}

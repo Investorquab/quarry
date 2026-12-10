@@ -4,7 +4,17 @@
  */
 import { JsonRpcProvider, Wallet, ZeroAddress } from "ethers";
 import { Dir, HEATH, manhattan, movesFrom, quarryStep } from "@quarry/core";
-import { Decryptor, Phase, SEPOLIA, encryptDirs, lowFees, quarryContract, readMatch, retry } from "@quarry/client";
+import {
+  Decryptor,
+  Phase,
+  SEPOLIA,
+  encryptDen,
+  encryptDirs,
+  lowFees,
+  quarryContract,
+  readMatch,
+  retry,
+} from "@quarry/client";
 import { createInstance, SepoliaConfig } from "@zama-fhe/relayer-sdk/node";
 import type { Fhe } from "@quarry/client";
 
@@ -21,7 +31,8 @@ async function main() {
   const decrypt = (h: string) => retry(() => dec.decryptOne(h), { tries: 40, waitMs: 3000 });
 
   let t0 = t();
-  const rc = await (await c.createMatch(ZeroAddress, await lowFees(provider))).wait();
+  const den = await retry(() => encryptDen(fhe, SEPOLIA.quarry, me.address, Math.floor(Math.random() * 8)));
+  const rc = await (await c.createMatch(ZeroAddress, den.handles[0], den.proof, await lowFees(provider))).wait();
   const id: bigint = rc!.logs
     .map((l: { topics: string[]; data: string }) => c.interface.parseLog(l))
     .find((e: { name?: string } | null) => e?.name === "MatchCreated")!.args.matchId;
@@ -46,7 +57,7 @@ async function main() {
     const roundStart = t();
     const enc = await retry(() => encryptDirs(fhe, SEPOLIA.quarry, me.address, [dir]));
     const tEnc = t() - roundStart;
-    const r = await (await c.move(id, enc.handles[0], enc.proof, await lowFees(provider))).wait();
+    const r = await (await c.move(id, enc.handles[0], enc.handles[1], enc.proof, await lowFees(provider))).wait();
     const tMove = t() - roundStart - tEnc;
     at = quarryStep(HEATH, at, dir, m.houndCells);
     const round = m.round;

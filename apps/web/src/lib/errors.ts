@@ -9,7 +9,6 @@ const REASONS: Record<string, string> = {
   WrongPhase: "That turn is already over. The board is catching up; try again in a moment.",
   NotQuarry: "Only the player hiding in this chase can move.",
   NotHounds: "Only the hounds' player can move the hounds in this chase.",
-  NoDashesLeft: "You have no dashes left.",
   IllegalHoundMove: "A hound can't go there: at most two steps, through open squares.",
   BadSniffer: "Pick one of your three hounds to sniff, or nobody.",
   NoHouse: "The house hounds aren't set up on this contract.",

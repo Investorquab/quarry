@@ -44,12 +44,14 @@ function Rules({
   hunter,
   ownLink,
 }: {
-  onStart: () => void;
+  onStart: (den: number) => void;
   busy: boolean;
   account: Account;
   hunter?: string;
   ownLink?: boolean;
 }) {
+  // the den is picked here and sent encrypted: nobody, our server included, learns which one
+  const [den, setDen] = useState(() => randomDen());
   return (
     <section className="intro intro-split">
       <div className="intro-text">
@@ -70,8 +72,8 @@ function Rules({
         <h1>Hide from the hounds.</h1>
         <MyRecord address={account.address} />
         <ol className="rules big">
-          <li>You hide somewhere on the map. Three hounds hunt you.</li>
-          <li>Each round you move one square in secret, then the hounds move.</li>
+          <li>You pick one of {HEATH.dens.length} dens to hide in. Three hounds hunt you.</li>
+          <li>Each round you move one square in secret, then the hounds move. Twice a chase you can dash two.</li>
           <li>If a hound lands on your square, you&apos;re caught. Survive {HEATH.rounds} rounds and you escape.</li>
         </ol>
         <p className="lede">
@@ -79,7 +81,7 @@ function Rules({
           can&apos;t see you. When the chase ends, the contract proves you never cheated.
         </p>
         <div className="start-row">
-          <button className="primary" onClick={onStart} disabled={busy}>
+          <button className="primary" onClick={() => onStart(den)} disabled={busy}>
             {hunter ? (account.kind === "guest" ? "Accept as a guest" : "Accept and start hiding") : "Start a chase"}
           </button>
           {hunter && account.kind === "guest" && hasWallet() && (
@@ -101,17 +103,42 @@ function Rules({
         <p className="fine">The game explains each new thing as it happens.</p>
       </div>
       <aside className="intro-side">
-        <div className="intro-board">
-          <IsoBoard sway map={HEATH} hounds={[...HEATH.houndStarts]} you={INTRO_DEN} />
+        <div className="intro-board den-pick">
+          <IsoBoard
+            map={HEATH}
+            hounds={[...HEATH.houndStarts]}
+            you={HEATH.dens[den]}
+            youLabel="DEN"
+            targets={HEATH.dens.filter((_, i) => i !== den)}
+            onCell={(c) => {
+              const i = HEATH.dens.indexOf(c);
+              if (i >= 0) setDen(i);
+            }}
+          />
         </div>
+        <p className="den-line">
+          Your den: <strong>{label(HEATH.dens[den])}</strong>. Tap a glowing square to pick another, or{" "}
+          <button type="button" className="linkish" onClick={() => setDen(randomDen(den))}>
+            pick one at random
+          </button>
+          . It is encrypted before it leaves this browser: the hounds never learn which den you chose.
+        </p>
         <QuickLinks address={account.address} />
       </aside>
     </section>
   );
 }
 
-/** A free square a few steps from the hounds, to show the player's piece on the start screen. */
-const INTRO_DEN = [42, 49, 41, 18, 13].find((c) => !isWall(HEATH, c) && !HEATH.houndStarts.includes(c)) ?? 0;
+/** A den index chosen at random (from crypto randomness), different from `not` if given. */
+function randomDen(not?: number): number {
+  const n = HEATH.dens.length;
+  const buf = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buf);
+    const i = buf[0] % n; // n = 8 divides 2^32: no bias
+    if (i !== not) return i;
+  }
+}
 
 /** Big tiles for the places a returning player goes: their profile (with challenges), packs, the board. */
 function QuickLinks({ address }: { address: string }) {
@@ -259,8 +286,13 @@ function Coach({ line, waited }: { line: CoachLine; waited: number }) {
   );
 }
 
-function Record({ history, stepRounds }: { history: MatchHistory; stepRounds: number[] }) {
+function Record({ history, stepRounds, route }: { history: MatchHistory; stepRounds: number[]; route: number[] }) {
   const rows = [...history.rounds].reverse();
+  // only this player knows their own route: a turn's second step moving means it was a dash
+  const dashed = (round: number) => {
+    const i = stepRounds.lastIndexOf(round);
+    return i > 0 && stepRounds[i - 1] === round && route[i + 1] !== undefined && route[i + 1] !== route[i];
+  };
   return (
     <div className="record">
       {history.route && (
@@ -282,10 +314,10 @@ function Record({ history, stepRounds }: { history: MatchHistory; stepRounds: nu
         return (
           <div key={r.round} className="round-rec">
             <div className="rnum">Round {r.round}</div>
-            {r.dashed !== undefined && (
+            {r.moved && (
               <div className="row">
-                You {r.dashed ? "dashed" : "moved"} in secret{steps > 1 ? ` (${steps} steps)` : ""}.{" "}
-                <TxLink hash={move?.hash}>tx</TxLink>
+                You {dashed(r.round) ? "dashed" : "moved"} in secret
+                {steps > 1 ? " (two sealed steps, as every turn)" : ""}. <TxLink hash={move?.hash}>tx</TxLink>
               </div>
             )}
             {r.houndsAfter && (
@@ -375,13 +407,13 @@ function Game({ account }: { account: Account }) {
     if (!m || !sent || !pv || queued || m.phase === Phase.Ended || packWaiting) return undefined;
     if (pv.id !== m.id || pv.round !== sent.round || m.round > sent.round) return undefined;
     if (pv.cells.includes(sent.to) || sent.round >= HEATH.rounds) return undefined;
-    const dashesLeft = view.m!.dashesLeft - (sent.dashed && at === sent.from ? 1 : 0);
+    const dashesLeft = (view.dashesLeft ?? 0) - (sent.dashed && at === sent.from ? 1 : 0);
     return { round: sent.round + 1, at: sent.to, cells: pv.cells, dashesLeft };
   }, [m, sent, view.preview, view.m, queued, packWaiting, at]);
   const canMove = myTurn || !!early;
   const turnFrom = early ? early.at : at;
   const turnCells = early ? early.cells : m?.houndCells;
-  const dashesLeft = early ? early.dashesLeft : (m?.dashesLeft ?? 0);
+  const dashesLeft = early ? early.dashesLeft : (view.dashesLeft ?? 0);
 
   const targets = useMemo(() => {
     if (!canMove || !turnCells || turnFrom === undefined) return [];
@@ -444,7 +476,6 @@ function Game({ account }: { account: Account }) {
             round: early.round,
             phase: Phase.QuarryTurn,
             houndCells: early.cells as MatchState["houndCells"],
-            dashesLeft: early.dashesLeft,
           }
         : m && moving
           ? { ...m, phase: Phase.HoundTurn }
@@ -516,6 +547,7 @@ function Game({ account }: { account: Account }) {
           at,
           possible: trail?.possible.size,
           dashing,
+          dashesLeft,
           planned,
           friend: house !== undefined && shown.hounds.toLowerCase() !== house.toLowerCase(),
         })
@@ -595,7 +627,7 @@ function Game({ account }: { account: Account }) {
           </section>
         ) : (
           <Rules
-            onStart={() => void start(ownLink ? undefined : hunter)}
+            onStart={(den) => void start(den, ownLink ? undefined : hunter)}
             busy={busy}
             account={account}
             hunter={ownLink ? undefined : hunter}
@@ -705,7 +737,7 @@ function Game({ account }: { account: Account }) {
                     onClick={() => {
                       leave();
                       // a rematch keeps the same hounds: the house, or the same friend
-                      void start(m.hounds.toLowerCase() === house?.toLowerCase() ? undefined : m.hounds);
+                      void start(randomDen(), m.hounds.toLowerCase() === house?.toLowerCase() ? undefined : m.hounds);
                     }}
                   >
                     Start a new chase
@@ -721,7 +753,7 @@ function Game({ account }: { account: Account }) {
             {history && (
               <details className="panel more">
                 <summary>Public record: what everyone else can see</summary>
-                <Record history={history} stepRounds={view.stepRounds} />
+                <Record history={history} stepRounds={view.stepRounds} route={view.route} />
               </details>
             )}
           </aside>

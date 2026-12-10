@@ -1,4 +1,4 @@
-import { MOVES_PER_SEAL, encryptPacks, type DirPack } from "@quarry/client";
+import { MOVES_PER_SEAL, encryptPacks, encryptStartPacks, type DirPack } from "@quarry/client";
 import { getFhe } from "./chain";
 import { NET } from "./env";
 import type { SealReply, SealRequest } from "./seal.worker";
@@ -14,7 +14,8 @@ export const SEAL_MOVES = NET.name === "localhost" ? 1 : MOVES_PER_SEAL;
 
 let worker: Worker | undefined;
 let nextId = 0;
-const pending = new Map<number, { resolve: (p: DirPack[]) => void; reject: (e: Error) => void }>();
+type Sealed = { packs: DirPack[]; den?: DirPack };
+const pending = new Map<number, { resolve: (p: Sealed) => void; reject: (e: Error) => void }>();
 
 function getWorker(): Worker {
   if (worker) return worker;
@@ -25,7 +26,7 @@ function getWorker(): Worker {
     if (!p) return;
     pending.delete(r.id);
     if ("error" in r) p.reject(new Error(r.error));
-    else p.resolve(r.packs);
+    else p.resolve({ packs: r.packs, den: r.den });
   };
   w.onerror = (e) => {
     e.preventDefault();
@@ -51,10 +52,22 @@ export function warmSealer() {
 /** Seal the next few moves (MOVES_PER_SEAL of them) under one proof. */
 export async function seal(user: string): Promise<DirPack[]> {
   if (!useWorker) return encryptPacks(await getFhe(), NET.quarry, user, SEAL_MOVES);
+  return (await ask(user, false)).packs;
+}
+
+/** A chase's first seal: the eight den choices and the first moves, under one proof. */
+export async function sealStart(user: string): Promise<{ den: DirPack; packs: DirPack[] }> {
+  if (!useWorker) return encryptStartPacks(await getFhe(), NET.quarry, user, SEAL_MOVES);
+  const r = await ask(user, true);
+  if (!r.den) throw new Error("The sealing worker returned no den choices.");
+  return { den: r.den, packs: r.packs };
+}
+
+function ask(user: string, start: boolean): Promise<Sealed> {
   const w = getWorker();
   const id = ++nextId;
-  return new Promise<DirPack[]>((resolve, reject) => {
+  return new Promise<Sealed>((resolve, reject) => {
     pending.set(id, { resolve, reject });
-    w.postMessage({ id, rpcUrl: NET.rpcUrl, contract: NET.quarry, user } satisfies SealRequest);
+    w.postMessage({ id, rpcUrl: NET.rpcUrl, contract: NET.quarry, user, start } satisfies SealRequest);
   });
 }

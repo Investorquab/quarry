@@ -140,7 +140,7 @@ export class StatsIndexer {
         });
         break;
       case "QuarryMoved": {
-        s.movesChecked += e.args.dashed ? 2 : 1;
+        s.movesChecked += 2; // every turn is two secret steps (the second may be a hold)
         const c = this.chases.get(String(e.args.matchId));
         if (c) c.rounds = Math.max(c.rounds, Number(e.args.round));
         this.moveTime.set(`${e.args.matchId}:${e.args.round}`, e.time);

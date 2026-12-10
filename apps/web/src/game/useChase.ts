@@ -18,7 +18,7 @@ import {
 import { confirm, getFhe, provider, readOnlyQuarry, send, sendMove } from "../lib/chain";
 import type { Account } from "../lib/account";
 import { ensureGas as ensureGasFor } from "../lib/gas";
-import { SEAL_MOVES, seal, stopWorker, warmSealer } from "../lib/seal";
+import { SEAL_MOVES, seal, sealStart, stopWorker, warmSealer } from "../lib/seal";
 import { fetchPreview } from "../lib/api";
 import { NET } from "../lib/env";
 import { friendly } from "../lib/errors";
@@ -51,8 +51,12 @@ async function withLimit<T>(p: Promise<T>, what: string): Promise<T> {
 }
 
 async function sealPacks(address: string): Promise<DirPack[]> {
+  return guarded(seal(address), "seal the move");
+}
+
+async function guarded<T>(p: Promise<T>, what: string): Promise<T> {
   try {
-    return await withLimit(seal(address), "seal the move");
+    return await withLimit(p, what);
   } catch (e) {
     // a stalled request would hold up every seal queued behind it in the worker
     if (e instanceof Error && e.message.includes("took too long")) stopWorker(e);
@@ -73,7 +77,7 @@ function historyCaughtUp(m: MatchState, h: MatchHistory): boolean {
     case Phase.QuarryTurn:
       return m.round === 1 || h.rounds[m.round - 2]?.caught !== undefined;
     case Phase.HoundTurn:
-      return r?.dashed !== undefined;
+      return r?.moved === true;
     case Phase.Settling:
       return r?.houndsAfter !== undefined;
     case Phase.Ended:
@@ -104,6 +108,8 @@ export interface ChaseView {
   at?: number;
   /** Every cell the hounds could believe the Quarry is on. */
   trail?: Trail;
+  /** Dashes this player has left: secret on chain, decrypted for them alone. */
+  dashesLeft?: number;
   status: Status;
   /** The round this player already sent a move for: controls stay locked even if a lagging node still shows it. */
   movedRound?: number;
@@ -160,6 +166,16 @@ export function useChase(account: Account) {
     }
     return (await sealPacks(walletRef.current.address))[0];
   }, [prefetchPack]);
+  /** The first seal of the next chase: the eight den choices and the first moves, made before Start. */
+  const startSealRef = useRef<Promise<{ den: DirPack; packs: DirPack[] }>>();
+  const prefetchStart = useCallback(() => {
+    if (startSealRef.current) return;
+    const p = guarded(sealStart(walletRef.current.address), "seal your den choice");
+    p.catch(() => {
+      if (startSealRef.current === p) startSealRef.current = undefined;
+    });
+    startSealRef.current = p;
+  }, []);
   const [view, setView] = useState<ChaseView>(() => {
     dropOldKeys();
     const saved = localStorage.getItem(matchKey(account.address));
@@ -201,8 +217,8 @@ export function useChase(account: Account) {
     if (view.matchId !== undefined) return;
     void ensureGasFor(walletRef.current.address).catch(() => undefined);
     warmSealer();
-    prefetchPack();
-  }, [view.matchId, prefetchPack]);
+    prefetchStart();
+  }, [view.matchId, prefetchStart]);
   const atRef = useRef<number>();
   const currentAt = useCallback(() => atRef.current, []);
   const setStatus = useCallback((status: Status) => patch({ status }), [patch]);
@@ -252,7 +268,7 @@ export function useChase(account: Account) {
         c.getStepRounds(id).then((r: bigint[]) => r.map(Number)),
       ]);
       const handles = [m.den, ...stepHandles];
-      const missing = handles.filter((h) => !clearRef.current.has(h.toLowerCase()));
+      const missing = [...handles, m.dashesLeft].filter((h) => !clearRef.current.has(h.toLowerCase()));
       if (missing.length) {
         const d = await decryptor();
         const res = await d.decrypt(missing);
@@ -279,6 +295,7 @@ export function useChase(account: Account) {
         route: cells,
         stepRounds,
         at: cells[cells.length - 1],
+        dashesLeft: clearRef.current.get(m.dashesLeft.toLowerCase()),
         trail: trailFrom(HEATH, history, sniffs),
       });
       return m;
@@ -367,17 +384,28 @@ export function useChase(account: Account) {
     [setStatus],
   );
 
-  /** Start a chase: against the house hounds, or against a friend who plays them (`hunter`). */
+  /**
+   * Start a chase from den `den` (0-7): against the house hounds, or against a friend who plays them
+   * (`hunter`). The den goes out encrypted, so nobody but this player knows where they start.
+   */
   const start = useCallback(
-    async (hunter?: string) => {
+    async (den: number, hunter?: string) => {
       try {
-        // the keys are only needed to read the den, so they load while the chase is being created
+        // the keys are only needed to read the den back, so they load while the chase is being created
         const keys = getFhe();
         keys.catch(() => undefined);
         await ensureGas();
-        setStatus({ kind: "busy", text: "Drawing your den with on-chain randomness…" });
+        prefetchStart();
+        setStatus({ kind: "busy", text: "Sealing your den choice (only you will know it)…" });
+        const sealed = await startSealRef.current!;
+        startSealRef.current = undefined;
+        // the moves sealed with the den are the chase's first moves
+        packsRef.current.unshift(...sealed.packs.map((p) => Promise.resolve(p)));
+        setStatus({ kind: "busy", text: "Hiding you in your den…" });
         const c = contractRef.current;
-        const rc = await confirm(await send(c, "createMatch", hunter ?? ZeroAddress));
+        const rc = await confirm(
+          await send(c, "createMatch", hunter ?? ZeroAddress, sealed.den.handles[den], sealed.den.proof),
+        );
         const ev = rc.logs.map((l) => c.interface.parseLog(l)).find((e) => e?.name === "MatchCreated");
         const id: bigint = ev!.args.matchId;
         fromBlockRef.current.set(id, rc.blockNumber);
@@ -409,7 +437,7 @@ export function useChase(account: Account) {
         setStatus({ kind: "error", text: friendly(e) });
       }
     },
-    [ensureGas, patch, refresh, setStatus],
+    [ensureGas, patch, refresh, setStatus, prefetchStart],
   );
 
   const play = useCallback(
@@ -418,7 +446,7 @@ export function useChase(account: Account) {
       if (id === undefined) return;
       try {
         await ensureGas();
-        setStatus({ kind: "busy", text: dirs.length > 1 ? "Sealing your dash…" : "Sealing your move…" });
+        setStatus({ kind: "busy", text: "Sealing your move…" });
         const enc = pickFromPack(await takePack(), dirs);
         setStatus({ kind: "busy", text: "Sending it to the contract, which checks it without seeing it…" });
         const c = contractRef.current;
@@ -426,30 +454,19 @@ export function useChase(account: Account) {
         // the last round is still waiting for its result: settle it in the same transaction
         // (if someone else settles it first, the contract just makes the move)
         const pending = m?.phase === Phase.Settling ? await roundResult(m) : undefined;
+        // a turn is always two sealed steps (the second a hold unless it dashes), so a dash looks like a move
         const tx = pending
-          ? dirs.length > 1
-            ? await sendMove(
-                c,
-                "settleAndDash",
-                id,
-                pending.abiEncodedClearValues,
-                pending.decryptionProof,
-                enc.handles[0],
-                enc.handles[1],
-                enc.proof,
-              )
-            : await sendMove(
-                c,
-                "settleAndMove",
-                id,
-                pending.abiEncodedClearValues,
-                pending.decryptionProof,
-                enc.handles[0],
-                enc.proof,
-              )
-          : dirs.length > 1
-            ? await sendMove(c, "dash", id, enc.handles[0], enc.handles[1], enc.proof)
-            : await sendMove(c, "move", id, enc.handles[0], enc.proof);
+          ? await sendMove(
+              c,
+              "settleAndMove",
+              id,
+              pending.abiEncodedClearValues,
+              pending.decryptionProof,
+              enc.handles[0],
+              enc.handles[1],
+              enc.proof,
+            )
+          : await sendMove(c, "move", id, enc.handles[0], enc.handles[1], enc.proof);
         void watchPreview(id, m ? (pending ? m.round + 1 : m.round) : 1);
         await confirm(tx);
         // show the new turn before unlocking the controls, so a second click can't land in a finished turn
