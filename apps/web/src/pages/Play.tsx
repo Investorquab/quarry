@@ -532,43 +532,7 @@ function Game({ account }: { account: Account }) {
 
   /** The move buttons: beside the board on a wide screen, in a thumb bar under it on a phone. */
   const controls = (where: "desk" | "phone") =>
-    m &&
-    (where === "phone" ? (
-      // a game deck: the cross under the left thumb, Hold and Dash under the right
-      <div className={`controls phone deck${canMove ? "" : " idle"}`}>
-        <div className="cross">
-          <button onClick={() => go(Dir.N)} disabled={!canMove} aria-label="North" className="arrow n">
-            <Arrow />
-          </button>
-          <button onClick={() => go(Dir.W)} disabled={!canMove} aria-label="West" className="arrow w">
-            <Arrow />
-          </button>
-          <span className="hub" aria-hidden="true" />
-          <button onClick={() => go(Dir.E)} disabled={!canMove} aria-label="East" className="arrow e">
-            <Arrow />
-          </button>
-          <button onClick={() => go(Dir.S)} disabled={!canMove} aria-label="South" className="arrow s">
-            <Arrow />
-          </button>
-        </div>
-        <div className="acts">
-          <button className="act hold-btn" onClick={() => go(Dir.HOLD)} disabled={!canMove || dashing}>
-            Hold
-          </button>
-          <button
-            className={`act dash-btn${dashing ? " on" : ""}`}
-            disabled={!canMove || dashesLeft === 0}
-            onClick={() => {
-              setDashing(!dashing);
-              setPlanned(undefined);
-            }}
-          >
-            {dashing ? "Cancel" : "Dash"}
-            <small>{dashing ? "pick 2 steps" : `${dashesLeft} left`}</small>
-          </button>
-        </div>
-      </div>
-    ) : (
+    m && (
       <div className={`controls ${where}`}>
         <div className="pad">
           <span />
@@ -602,7 +566,7 @@ function Game({ account }: { account: Account }) {
           {dashing ? "Cancel dash" : `Dash (${dashesLeft} left)`}
         </button>
       </div>
-    ));
+    );
 
   return (
     <main className={`play${m ? " in-match" : ""}${ended ? " ended" : ""}`}>
