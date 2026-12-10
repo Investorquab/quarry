@@ -16,6 +16,7 @@ chase ends, your whole route is published with a decryption proof and re-checked
 | **Play**                   | [quarry.185.7.81.139.sslip.io](https://quarry.185.7.81.139.sslip.io). No wallet needed: a guest key with free test gas, or bring your own wallet               |
 | **Contract (Sepolia)**     | [`0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2`](https://sepolia.etherscan.io/address/0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2)                                |
 | **Royal Seals (ERC-7984)** | [`0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32`](https://sepolia.etherscan.io/address/0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32)                                |
+| **Secret wagers**          | [`0x2bB05D19127507C2887DB0CfB9F711c3310Acf11`](https://sepolia.etherscan.io/address/0x2bB05D19127507C2887DB0CfB9F711c3310Acf11)                                |
 | **Source**                 | [`Quarry.sol`](contracts/contracts/Quarry.sol), [`RoyalSeals.sol`](contracts/contracts/RoyalSeals.sol), [`ChaseWager.sol`](contracts/contracts/ChaseWager.sol) |
 | **Tests**                  | 116 contract tests on the FHEVM mock, 100 unit tests, run on every push                                                                                        |
 

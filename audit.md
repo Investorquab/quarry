@@ -238,7 +238,7 @@ from 2 left to 1), the chase finished, and the replay confirmed the house hounds
 
 ## After the audit: secret wagers
 
-[`ChaseWager.sol`](contracts/contracts/ChaseWager.sol) holds Royal Seals staked by two friends on a
+[`ChaseWager.sol`](contracts/contracts/ChaseWager.sol) (Sepolia `0x2bB05D19127507C2887DB0CfB9F711c3310Acf11`) holds Royal Seals staked by two friends on a
 challenge chase and pays the winner once the route is checked. We attacked it before deploying it
 (13 tests in [`ChaseWager.ts`](contracts/test/ChaseWager.ts)):
 
@@ -321,7 +321,7 @@ All of these are in the test suites and run on every push:
 
 These need the owner:
 
-1. **Deploy ChaseWager** to Sepolia and redeploy the service and web app, so the wager panel appears on the live site.
+1. **Redeploy the service and web app** from main, so the wager panel appears on the live site.
 2. **Top up the house wallet**, which pays the hounds' moves and guest gas.
 
 ## Re-run the audit's tests

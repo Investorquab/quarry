@@ -4,5 +4,6 @@ export const DEPLOYMENTS: Record<string, { address: string; fromBlock: number; s
     address: "0xf4cb0B6094d817B02F6EB5dA1E203e2bA7aA65C2",
     fromBlock: 12307841,
     seals: "0xBe29FEDEea9017fc8C50FD69390B9a04C65F1a32",
+    wager: "0x2bB05D19127507C2887DB0CfB9F711c3310Acf11",
   },
 };
