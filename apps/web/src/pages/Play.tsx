@@ -201,20 +201,34 @@ function MyRecord({ address }: { address: string }) {
 }
 
 /** A short "Safe!" when a round is survived, and a stamp when the chase ends (dismissed by a click). */
-function useMoments(m: MatchState | undefined) {
+function useMoments(m: MatchState | undefined, missedRound?: number) {
   const [safe, setSafe] = useState<number>();
   const [stamp, setStamp] = useState<"caught" | "escaped">();
   const seen = useRef<{ round?: number; ended?: boolean }>({});
+  /** Rounds already celebrated: each once, whichever sign of it comes first. */
+  const flashed = useRef(new Set<number>());
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const flash = (round: number) => {
+    if (round < 1 || flashed.current.has(round)) return;
+    flashed.current.add(round);
+    setSafe(round);
+    sfx("safe");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setSafe(undefined), 2200);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // the hounds' reply missed the player's square: they are safe, before the chain has caught up
+  useEffect(() => {
+    if (missedRound !== undefined) flash(missedRound);
+  }, [missedRound]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!m) return;
     const prev = seen.current;
     const ended = m.phase === Phase.Ended;
     if (prev.round !== undefined && !ended && m.round > prev.round && m.phase === Phase.QuarryTurn) {
-      setSafe(m.round - 1);
-      sfx("safe");
-      const t = setTimeout(() => setSafe(undefined), 2200);
+      flash(m.round - 1);
       seen.current = { round: m.round, ended };
-      return () => clearTimeout(t);
+      return;
     }
     // only celebrate an ending seen live, not one reloaded long after
     if (prev.round !== undefined && !prev.ended && ended) {
@@ -553,7 +567,7 @@ function Game({ account }: { account: Account }) {
           friend: house !== undefined && shown.hounds.toLowerCase() !== house.toLowerCase(),
         })
       : undefined);
-  const { safe, stamp, clearStamp } = useMoments(m);
+  const { safe, stamp, clearStamp } = useMoments(m, early ? early.round - 1 : undefined);
   // the house's plan, until the chain shows its turn: the hounds move on screen as soon as it decides
   const pv = view.preview;
   const ahead =

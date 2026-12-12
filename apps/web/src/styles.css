@@ -1172,9 +1172,12 @@ tr.me {
 }
 .intro {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  /* the text column never narrower than a readable line, whatever the browser makes of the board */
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1.05fr);
   gap: 30px;
   align-items: start;
+  width: 100%;
+  box-sizing: border-box;
 }
 .intro > .lede,
 .intro > .fine {
@@ -1255,6 +1258,7 @@ tr.me {
 .intro-side {
   display: grid;
   gap: 20px;
+  min-width: 0;
 }
 .intro-board {
   margin: -10px -10px 0;
